@@ -128,3 +128,46 @@ A local cross-encoder is free, deterministic and works offline.
 #### Score shown in the UI
 
 The relevance bar shows `sigmoid(logit)` from the cross-encoder. Sigmoid preserves order, so the ranking is unchanged. It's a relative score for comparing results within one query, **not** a calibrated probability.
+
+### Phase 5: Gemini query understanding and grounded explanations
+
+Model: `gemini-3.5-flash-lite`, falling back to `gemini-3.1-flash-lite`. Every response is cached in `eval/llm_cache.json` (committed), so these numbers can be reproduced **without an API key**: rerunning `evaluate.py --llm --explain` replays the cache.
+
+#### Does LLM query understanding help retrieval?
+
+| | Recall@10 | MRR@10 | nDCG@10 | Recall@30 | JD Recall@10 | JD nDCG@10 | **JD Recall@30** |
+|---|---|---|---|---|---|---|---|
+| Hybrid + rerank (Phase 4) | 0.802 | **0.916** | 0.790 | 0.920 | 0.594 | 0.612 | 0.712 |
+| **+ Gemini query understanding** | **0.812** | 0.907 | **0.792** | **0.933** | **0.641** | **0.645** | **0.802** |
+
+- **It works where Phase 4 predicted.** Reranking the whole catalog had shown stage 1 missing relevant tests for long job descriptions. Query understanding lifts job-description candidate recall from 0.712 to 0.802, and that carries through to the final ranking (JD nDCG@10 +5%, +39% vs v1).
+- **Overall it's neutral** (MRR dips 0.009, within noise), so the gain is specific to long, implicit queries, which are the realistic ones.
+- **Cost:** one Gemini call (~1.2–1.5 s measured) per *new* query; repeated queries hit the cache. (The eval's 6.8 s p50 includes a deliberate 6 s throttle.)
+- **How it's used:** the LLM's keywords **expand** the stage-1 query; they don't replace it. The reranker still scores the user's original words. A bad rewrite can add noise but can't delete intent. v1's rewrite *replaced* the query with "technical skills only" and lost soft skills and constraints.
+
+Example (q58). *"Need someone to keep our office IT running: fixing laptops, managing user accounts on Windows servers and troubleshooting the network."* →
+`search_keywords: "it support desktop support windows server networking hardware troubleshooting user management office IT"`, test types `K, A`, level `Mid-Professional`.
+
+#### Are the explanations grounded? (top 5 × 60 queries = 300 explanations)
+
+| Check | Result |
+|---|---|
+| Explanations delivered | **300 / 300** |
+| Citations of an ID not in the provided list (hallucinated test) | **0** (validated per line; such lines would be dropped) |
+| Stated durations contradicting the catalog | **0** |
+
+Grounding is **enforced in code**, not just requested in the prompt. The LLM sees only the final 5 assessments with their IDs and must answer `[id] reason` per line. Every line's ID is checked, names, URLs and durations shown to the user come from the catalog, and the LLM supplies only the reasoning.
+
+The explanations also turned out to be an honest quality signal. For q58 the model wrote that *Adobe Experience Manager* is *"unrelated to the requested office IT duties"*, flagging a weak result the reranker had let through.
+
+#### Failures found during development (and the fix for each)
+
+| What happened | Fix |
+|---|---|
+| 503 "model experiencing high demand"; retries plus a 15 s timeout made a user wait **22 s** | Interactive latency budget: 8 s timeout, no backoff sleeps; patient settings only for offline eval |
+| Stream died with 504 midway; a **half-written sentence** reached the UI | `StreamInterrupted`: partial lines are discarded, complete validated lines are kept |
+| 429 per-minute quota hit during a burst of 120 calls | Client-side rate limiter (min interval between calls; cache hits are free) |
+| Fallback `gemini-2.5-flash-lite` is listed by the API but returns **404 "no longer available"** | A 404 marks the model dead for the process; the fallback is now a model verified to work |
+| Outage → every request pays the timeout | Circuit breaker: 3 consecutive failures → skip the LLM for 60 s |
+
+In every failure mode the user still gets ranked results. The LLM only ever adds information on top.

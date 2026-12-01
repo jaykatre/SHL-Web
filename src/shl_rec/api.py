@@ -2,6 +2,12 @@
 
 Run: uvicorn shl_rec.api:app --reload
 
+Endpoints:
+- POST /recommend          JSON; set "explain": true to include LLM explanations
+- POST /recommend/stream   Server-Sent Events: results first (fast), then each
+                           explanation as Gemini writes it, then "done"
+- GET  /health
+
 The response keeps v1's shape (the original SHL API spec). The changes are
 additive: `name` and `score` are new fields, and `duration` is null when the
 catalog doesn't list one, instead of a misleading 0.
@@ -9,16 +15,21 @@ catalog doesn't list one, instead of a misleading 0.
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import get_settings
+from .generate import Explanation, GroundingReport, Summary
+from .llm import make_client
 from .recommender import Recommender, RecommendResult
 from .retrieval import Filters
 
@@ -32,6 +43,7 @@ class RecommendRequest(BaseModel):
         None, ge=1, le=480, description="Max minutes; overrides any duration found in the query"
     )
     remote_only: bool = False
+    explain: bool = Field(False, description="Add an LLM explanation per assessment (slower)")
 
 
 class AppliedFilters(BaseModel):
@@ -40,6 +52,7 @@ class AppliedFilters(BaseModel):
 
 
 class AssessmentOut(BaseModel):
+    id: str
     name: str
     url: str = Field(description="Original catalog URL (2025 snapshot; SHL has since retired it)")
     current_url: str | None = Field(
@@ -55,11 +68,18 @@ class AssessmentOut(BaseModel):
         "cross-encoder logit, a relative signal rather than a calibrated probability. "
         "Otherwise: the stage-1 fusion score."
     )
+    explanation: str | None = Field(
+        None, description="Why it fits (LLM, grounded on this assessment's catalog data)"
+    )
 
 
 class RecommendResponse(BaseModel):
     recommended_assessments: list[AssessmentOut]
     applied_filters: AppliedFilters
+    query_understanding: dict | None = Field(
+        None, description="What the LLM extracted from the query (null if LLM off/failed)"
+    )
+    summary: str | None = None
 
 
 def start_background_refresh(rec: Recommender, max_age_hours: float) -> None:
@@ -99,6 +119,7 @@ def to_response(result: RecommendResult) -> RecommendResponse:
     return RecommendResponse(
         recommended_assessments=[
             AssessmentOut(
+                id=r.assessment.id,
                 name=r.assessment.name,
                 url=r.assessment.url,
                 current_url=r.live_page.url if r.live_page else None,
@@ -114,7 +135,13 @@ def to_response(result: RecommendResult) -> RecommendResponse:
         applied_filters=AppliedFilters(
             max_duration=result.filters.max_duration, remote_only=result.filters.remote_only
         ),
+        query_understanding=result.understanding.model_dump() if result.understanding else None,
     )
+
+
+def _sse(event: str, data: dict) -> str:
+    # SSE wire format: "event: <type>\ndata: <json>\n\n" (blank line ends the event).
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
 def create_app(recommender: Recommender | None = None) -> FastAPI:
@@ -141,6 +168,8 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
                 reranker_backend=settings.reranker_backend,
                 reranker_onnx_file=settings.reranker_onnx_file,
             )
+            app.state.recommender.llm = make_client(settings)
+            app.state.recommender.use_query_understanding = settings.query_understanding
             if settings.live_refresh_on_startup:
                 start_background_refresh(app.state.recommender, settings.live_max_age_hours)
         yield
@@ -154,6 +183,7 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
             "status": "healthy",
             "version": __version__,
             "assessments": len(rec.catalog),
+            "llm": {"enabled": rec.llm is not None, "model": rec.llm.model if rec.llm else None},
             "live_data": {
                 "fetched_at": live.fetched_at,
                 "pages": len(live.pages),
@@ -173,7 +203,44 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
             "query=%r top_k=%d filters=%s timings_ms=%s",
             body.query[:80], body.top_k, result.filters, result.timings_ms,
         )
-        return to_response(result)
+        response = to_response(result)
+        if body.explain:
+            by_id = {a.id: a for a in response.recommended_assessments}
+            for event in rec.explain(result):
+                if isinstance(event, Explanation):
+                    by_id[event.assessment_id].explanation = event.reason
+                elif isinstance(event, Summary):
+                    response.summary = event.text
+        return response
+
+    @app.post("/recommend/stream")
+    def recommend_stream(body: RecommendRequest, rec: RecommenderDep) -> StreamingResponse:
+        """Retrieval results arrive at once; explanations stream in as Gemini writes them.
+
+        The user sees ranked results in about 1 s instead of waiting for the whole LLM
+        answer. Event types: results, explanation, summary, done.
+        """
+        filters = Filters(max_duration=body.max_duration, remote_only=body.remote_only)
+        result = rec.recommend(body.query, body.top_k, filters)
+
+        def events() -> Iterator[str]:
+            yield _sse("results", to_response(result).model_dump())
+            report = GroundingReport()
+            for event in rec.explain(result, report):
+                if isinstance(event, Explanation):
+                    yield _sse("explanation", {"id": event.assessment_id, "text": event.reason})
+                else:
+                    yield _sse("summary", {"text": event.text})
+            yield _sse(
+                "done",
+                {
+                    "llm_enabled": rec.llm is not None,
+                    "explained": report.explained,
+                    "rejected_citations": len(report.rejected_ids),
+                },
+            )
+
+        return StreamingResponse(events(), media_type="text/event-stream")
 
     return app
 

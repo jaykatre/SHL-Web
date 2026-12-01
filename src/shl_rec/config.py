@@ -17,6 +17,16 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     gemini_api_key: SecretStr | None = None
+    # A stable flash-lite model: fast (~1 s) with the most generous free-tier quota.
+    # The name lives in config so a model retirement is a one-line .env change, not a code change.
+    gemini_model: str = "gemini-3.5-flash-lite"
+    # Tried in order on 429/503/504: separate capacity pools, and the same API.
+    # gemini-2.5-flash-lite was the first choice, but it is listed yet returns 404 for new users.
+    gemini_fallback_models: str = "gemini-3.1-flash-lite"
+    llm_timeout_s: float = 8.0  # interactive budget; offline eval uses its own
+    llm_min_interval_s: float = 1.0  # client-side rate limit between API calls
+    llm_cache_path: Path | None = PROJECT_ROOT / "artifacts" / "llm_cache.json"
+    query_understanding: bool = True
 
     catalog_path: Path = PROJECT_ROOT / "data" / "catalog_snapshot.csv"
     index_dir: Path = PROJECT_ROOT / "artifacts" / "index"

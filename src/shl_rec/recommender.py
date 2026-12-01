@@ -17,15 +17,19 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
 
 from .data import Assessment, load_catalog
+from .generate import Explanation, GroundingReport, Summary, stream_explanations
 from .index import DenseIndex, Embedder, SentenceTransformerEmbedder, index_path
 from .live import LiveData, LivePage
+from .llm import GeminiClient
 from .rerank import Reranker, load_reranker, to_display_score
 from .retrieval import BM25Index, Filters, parse_constraints, reciprocal_rank_fusion
+from .understand import QueryUnderstanding, understand_query
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +50,7 @@ class RecommendResult:
     recommendations: list[Recommendation]
     filters: Filters = field(default_factory=Filters)
     timings_ms: dict[str, float] = field(default_factory=dict)
+    understanding: QueryUnderstanding | None = None  # None: LLM off or failed
 
 
 class Recommender:
@@ -70,6 +75,9 @@ class Recommender:
         self.rerank_k = rerank_k
         # Stage 1 must surface at least as many candidates as stage 2 reranks.
         self.n_candidates = max(n_candidates, rerank_k if reranker else 0)
+        # Optional LLM (set by the app when GEMINI_API_KEY exists). Everything works without it.
+        self.llm: GeminiClient | None = None
+        self.use_query_understanding = True
         # Swapped wholesale by the background refresher. Assigning an attribute is
         # atomic in CPython, so readers see either the old or the new data, never a mix.
         self.live = live
@@ -151,7 +159,21 @@ class Recommender:
                 remote_only=filters.remote_only or parsed.remote_only,
             )
 
-        ranked, signals, timings = self.retrieve(query, self.n_candidates)
+        understanding, stage1_query, llm_ms = None, query, None
+        if self.llm is not None and self.use_query_understanding:
+            t = time.perf_counter()
+            understanding = understand_query(self.llm, query)
+            llm_ms = (time.perf_counter() - t) * 1000
+            if understanding is not None:
+                # Expand, don't replace: a weak rewrite adds noise but can't delete intent.
+                stage1_query = query + "\n" + understanding.search_keywords
+                # The deterministic parser and explicit params win; the LLM only fills gaps.
+                if parsed.max_duration is None and understanding.max_duration_minutes:
+                    parsed = replace(parsed, max_duration=understanding.max_duration_minutes)
+
+        ranked, signals, timings = self.retrieve(stage1_query, self.n_candidates)
+        if llm_ms is not None:
+            timings["understand"] = llm_ms
         candidates = [(aid, s) for aid, s in ranked if parsed.allows(self.by_id[aid])]
         for stage1_rank, (aid, s) in enumerate(candidates, 1):
             signals[aid] = {**signals[aid], "stage1_rank": stage1_rank, "stage1_score": s}
@@ -159,7 +181,9 @@ class Recommender:
         if self.reranker is not None:
             pool = candidates[: self.rerank_k]
             t = time.perf_counter()
-            logits = self.reranker.score(query, [self.by_id[aid].to_document() for aid, _ in pool])
+            # The reranker scores the user's *original* words: a rewrite can't skew final order.
+            docs = [self.by_id[aid].to_document() for aid, _ in pool]
+            logits = self.reranker.score(query, docs)
             timings["rerank"] = (time.perf_counter() - t) * 1000
             # Stable sort: ties keep their stage-1 order.
             order = sorted(range(len(pool)), key=lambda i: -float(logits[i]))
@@ -183,4 +207,18 @@ class Recommender:
             for aid, score in final[:top_k]
         ]
         timings["total"] = (time.perf_counter() - t0) * 1000
-        return RecommendResult(query, recs, parsed, timings)
+        return RecommendResult(query, recs, parsed, timings, understanding)
+
+    def explain(
+        self, result: RecommendResult, report: GroundingReport | None = None
+    ) -> Iterator[Explanation | Summary]:
+        """Stream grounded explanations for a result. Yields nothing if the LLM is off or fails."""
+        if self.llm is None or not result.recommendations:
+            return iter(())
+        return stream_explanations(
+            self.llm,
+            result.query,
+            [r.assessment for r in result.recommendations],
+            report,
+            query_limit=result.filters.max_duration,
+        )
