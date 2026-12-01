@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shl-rec"
+version = "2.0.0"
+description = "SHL Assessment Recommendation Engine: hybrid retrieval, cross-encoder reranking and grounded Gemini generation"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Jay Katre" }]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "numpy>=1.26",
+    "faiss-cpu>=1.9",
+    "sentence-transformers>=3.0",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.40", "httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["notebooks"]  # legacy v1 experiments, kept for reference
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]

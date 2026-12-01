@@ -1,32 +1,60 @@
-# SHL Assessment Recommendation System
+# SHL Assessment Recommendation Engine
 
-A Retrieval-Augmented Generation (RAG) pipeline for recommending SHL assessments, deployed as a FastAPI app on Render.com.
+Recommends SHL assessments for a job description or role, using retrieval over SHL's product catalog.
 
-## Repository Structure
+> **Status: v2 upgrade in progress.** Hybrid retrieval, cross-encoder reranking, grounded Gemini generation, an evaluation suite with retrieval metrics, and a live deployment are being added phase by phase. See [Roadmap](#roadmap).
 
-### Folders
-- **`get_api_assessment-main/`**: FastAPI app files for API-based deployment on Render.com.
-  - **Repo URL**: [hhttps://github.com/jaykatre/SHL-Web](https://github.com/Ananyaearth/get_api_assessment)
-  - **Website URL**: [https://get-api-assessment.onrender.com](https://get-api-assessment.onrender.com)
-  - **`app.py`**: FastAPI script serving RAG responses via POST API & GET API.
-  - **`requirements.txt`**: Dependencies (e.g., FastAPI, FAISS, Sentence Transformers).
-  - **`shl_assessments_index.faiss`**: FAISS index for embedded assessment data.
-  - **`shl_catalog_detailed.csv`**: Scraped SHL assessment dataset.
-- **`shl_streamlit-main/`**: Streamlit app files for cloud-hosted web interface.
-  - **Repo URL**: [https://github.com/jaykatre/SHL-Web](https://github.com/Ananyaearth/new_SHL) 
-  - **Website URL**: [https://newshl.streamlit.app/](https://newshl.streamlit.app/)
-  - **`app.py`**: Streamlit script for interactive web-based querying.
-  - **`requirements.txt`**: Dependencies (e.g., Streamlit, FAISS, Pandas).
-  - **`shl_assessments_index.faiss`**: FAISS index for embedded assessment data.
-  - **`shl_catalog_detailed.csv`**: Scraped SHL assessment dataset.
+Author: **Jay Katre** · Repository: [github.com/jaykatre/SHL-Web](https://github.com/jaykatre/SHL-Web)
 
-### Files
-- **`Data_Acquistion.ipynb`**: Jupyter notebook with Selenium script to scrape SHL assessment data.
-- **`experimentation.ipynb`**: Notebook for testing preprocessing, embedding, FAISS, and RAG development.
-- **`README.md`**: Project overview and structure documentation.
+## Quickstart
 
-## Overview
-- Scraped SHL data using Selenium in `Data_Acquistion.ipynb`.
-- Experimented with preprocessing, FAISS, and RAG using Google Gemini in `experimentation.ipynb`.
-- Deployed a Streamlit web app via `new_SHL-main/` and finalized an API solution in `get_api_assessment-main/` on Render.com.
+Requires Python 3.11+.
 
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
+pip install -e ".[ui,dev]"
+cp .env.example .env              # add GEMINI_API_KEY (not needed yet)
+python scripts/build_index.py     # embed the catalog into artifacts/index/
+uvicorn shl_rec.api:app --reload  # API at http://127.0.0.1:8000/docs
+streamlit run ui/streamlit_app.py # UI
+pytest                            # tests (no model download or API key needed)
+```
+
+### API
+
+```bash
+curl -X POST http://127.0.0.1:8000/recommend \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Java developer who collaborates with business teams", "top_k": 5}'
+```
+
+`GET /health` returns service status. Interactive docs are at `/docs`.
+
+## Project layout
+
+```
+src/shl_rec/
+  config.py        env-based settings (.env); no secrets in code
+  data.py          catalog loading and cleaning into typed records
+  index.py         FAISS dense index with ID mapping and a staleness check
+  recommender.py   retrieval pipeline
+  api.py           FastAPI service
+scripts/build_index.py    offline index build
+ui/streamlit_app.py       web UI
+tests/                    pytest suite
+data/                     catalog snapshot (see data/README.md)
+notebooks/                original scraping and RAG experiments (v1)
+```
+
+## Roadmap
+
+- [x] **Phase 0:** security cleanup, restructure, bug fixes, tests
+- [ ] **Phase 1:** live SHL data layer and scheduled refresh
+- [ ] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG)
+- [ ] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters
+- [ ] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics
+- [ ] **Phase 5:** grounded Gemini generation with citations and streaming
+- [ ] **Phase 6:** Docker, CI, logging
+- [ ] **Phase 7:** UI redesign
+- [ ] **Phase 8:** live deployment with rate limiting
