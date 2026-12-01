@@ -169,5 +169,6 @@ The explanations also turned out to be an honest quality signal. For q58 the mod
 | 429 per-minute quota hit during a burst of 120 calls | Client-side rate limiter (min interval between calls; cache hits are free) |
 | Fallback `gemini-2.5-flash-lite` is listed by the API but returns **404 "no longer available"** | A 404 marks the model dead for the process; the fallback is now a model verified to work |
 | Outage → every request pays the timeout | Circuit breaker: 3 consecutive failures → skip the LLM for 60 s |
+| An 8 s interactive timeout was **rejected by the API** (400: "minimum deadline is 10s"), silently disabling every live LLM call; the offline eval used 60 s, so it never showed there | Timeout clamped to the API minimum; caught by an end-to-end smoke test of the real app |
 
 In every failure mode the user still gets ranked results. The LLM only ever adds information on top.

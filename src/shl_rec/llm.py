@@ -42,6 +42,7 @@ log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 _RETRYABLE_CODES = {408, 429, 500, 502, 503, 504}
+MIN_API_TIMEOUT_S = 10.0  # Gemini API minimum request deadline
 
 
 class StreamInterrupted(Exception):
@@ -135,6 +136,9 @@ class GeminiClient:
         self._dead: set[str] = set()
         self._rate_lock = threading.Lock()
         self._last_call = 0.0
+        # The Gemini API rejects deadlines under 10 s with 400 INVALID_ARGUMENT (found in a live
+        # smoke test: an 8 s budget silently disabled every LLM call). Clamp to the minimum.
+        timeout_s = max(timeout_s, MIN_API_TIMEOUT_S)
         self._client = genai.Client(
             api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_s * 1000))
         )

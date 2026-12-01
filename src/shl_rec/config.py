@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # Tried in order on 429/503/504: separate capacity pools, and the same API.
     # gemini-2.5-flash-lite was the first choice, but it is listed yet returns 404 for new users.
     gemini_fallback_models: str = "gemini-3.1-flash-lite"
-    llm_timeout_s: float = 8.0  # interactive budget; offline eval uses its own
+    llm_timeout_s: float = 10.0  # interactive budget (the Gemini API minimum is 10 s)
     llm_min_interval_s: float = 1.0  # client-side rate limit between API calls
     llm_cache_path: Path | None = PROJECT_ROOT / "artifacts" / "llm_cache.json"
     query_understanding: bool = True
