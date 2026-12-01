@@ -54,7 +54,7 @@ notebooks/                original scraping and RAG experiments (v1)
 
 - [x] **Phase 0:** security cleanup, restructure, bug fixes, tests
 - [x] **Phase 1:** live SHL data layer and scheduled refresh (see [data/README.md](data/README.md))
-- [ ] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG)
+- [x] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG). See [eval/README.md](eval/README.md); labels are under review
 - [ ] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters
 - [ ] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics
 - [ ] **Phase 5:** grounded Gemini generation with citations and streaming
