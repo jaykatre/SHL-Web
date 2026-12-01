@@ -22,3 +22,7 @@ artifacts/
 .ipynb_checkpoints/
 .DS_Store
 Thumbs.db
+
+# Editor settings (personal)
+.vscode/
+.idea/
