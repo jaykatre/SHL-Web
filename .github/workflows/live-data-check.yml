@@ -1,0 +1,40 @@
+# Weekly check of SHL's live website.
+# - Re-scrapes SHL's current assessment pages and re-checks all snapshot links.
+# - Posts a drift report (pages added/removed/changed, links that moved) to the run summary.
+# - Fails, and GitHub emails the repo owner, if the scraper's health check fails,
+#   meaning SHL changed its site again.
+# Nothing is committed back: the refreshed JSON is uploaded as a run artifact,
+# and the deployed app refreshes its own copy at startup.
+name: Live data check
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Scraping needs no ML stack, so skip torch and sentence-transformers.
+      - run: |
+          pip install --no-deps -e .
+          pip install "httpx>=0.27" "beautifulsoup4>=4.12" "pydantic-settings>=2.3"
+      - name: Refresh and report
+        run: >
+          python scripts/refresh_live_data.py --check-links
+          --out shl_live.json --report "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shl-live-data
+          path: shl_live.json
+          if-no-files-found: ignore

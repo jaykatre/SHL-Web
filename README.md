@@ -38,9 +38,12 @@ src/shl_rec/
   config.py        env-based settings (.env); no secrets in code
   data.py          catalog loading and cleaning into typed records
   index.py         FAISS dense index with ID mapping and a staleness check
+  live.py          live SHL site scraper, link mapping, drift report
   recommender.py   retrieval pipeline
   api.py           FastAPI service
 scripts/build_index.py    offline index build
+scripts/refresh_live_data.py  refresh the live SHL data layer
+.github/workflows/        weekly live-site check
 ui/streamlit_app.py       web UI
 tests/                    pytest suite
 data/                     catalog snapshot (see data/README.md)
@@ -50,7 +53,7 @@ notebooks/                original scraping and RAG experiments (v1)
 ## Roadmap
 
 - [x] **Phase 0:** security cleanup, restructure, bug fixes, tests
-- [ ] **Phase 1:** live SHL data layer and scheduled refresh
+- [x] **Phase 1:** live SHL data layer and scheduled refresh (see [data/README.md](data/README.md))
 - [ ] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG)
 - [ ] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters
 - [ ] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics

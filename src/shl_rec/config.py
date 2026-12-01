@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     index_dir: Path = PROJECT_ROOT / "artifacts" / "index"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
+    # Live SHL data layer (see live.py)
+    live_data_path: Path = PROJECT_ROOT / "data" / "live" / "shl_live.json"
+    live_refresh_on_startup: bool = False  # turned on in deployment
+    live_max_age_hours: float = 24.0
+
     default_top_k: int = 5
     max_top_k: int = 10
     log_level: str = "INFO"

@@ -10,6 +10,7 @@ catalog doesn't list one, instead of a misleading 0.
 from __future__ import annotations
 
 import logging
+import threading
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -30,7 +31,10 @@ class RecommendRequest(BaseModel):
 
 class AssessmentOut(BaseModel):
     name: str
-    url: str
+    url: str = Field(description="Original catalog URL (2025 snapshot; SHL has since retired it)")
+    current_url: str | None = Field(
+        None, description="SHL's current live page for this kind of assessment"
+    )
     description: str
     duration: int | None = Field(description="Minutes; null if the catalog doesn't list it")
     remote_support: str  # "Yes" | "No" (v1 contract)
@@ -41,6 +45,28 @@ class AssessmentOut(BaseModel):
 
 class RecommendResponse(BaseModel):
     recommended_assessments: list[AssessmentOut]
+
+
+def start_background_refresh(rec: Recommender, max_age_hours: float) -> None:
+    """Stale-while-revalidate: keep serving the current data and swap in fresh data later.
+
+    Runs in a daemon thread so startup isn't blocked by about 20 HTTP requests.
+    Any failure is logged and the app keeps serving the last good copy.
+    """
+    if rec.live is not None and rec.live.age_hours() < max_age_hours:
+        log.info("Live data is %.1fh old; no refresh needed", rec.live.age_hours())
+        return
+
+    def run() -> None:
+        try:
+            from .live import LiveFetcher
+
+            rec.live = LiveFetcher().refresh(rec.catalog, rec.live, check_links=False)
+            log.info("Live data refreshed: %d pages", len(rec.live.pages))
+        except Exception:
+            log.exception("Live data refresh failed; serving last good copy")
+
+    threading.Thread(target=run, name="live-refresh", daemon=True).start()
 
 
 def get_recommender(request: Request) -> Recommender:
@@ -60,6 +86,7 @@ def to_response(result: RecommendResult) -> RecommendResponse:
             AssessmentOut(
                 name=r.assessment.name,
                 url=r.assessment.url,
+                current_url=r.live_page.url if r.live_page else None,
                 description=r.assessment.description,
                 duration=r.assessment.duration_minutes,
                 remote_support=_yes_no(r.assessment.remote_testing),
@@ -82,16 +109,36 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
             level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
         )
         logging.getLogger("httpx").setLevel(logging.WARNING)
-        app.state.recommender = recommender or Recommender.from_paths(
-            settings.catalog_path, settings.index_dir, settings.embedding_model
-        )
+        if recommender is not None:  # injected (tests): no disk or network
+            app.state.recommender = recommender
+        else:
+            app.state.recommender = Recommender.from_paths(
+                settings.catalog_path,
+                settings.index_dir,
+                settings.embedding_model,
+                settings.live_data_path,
+            )
+            if settings.live_refresh_on_startup:
+                start_background_refresh(app.state.recommender, settings.live_max_age_hours)
         yield
 
     app = FastAPI(title="SHL Assessment Recommendation API", version=__version__, lifespan=lifespan)
 
     @app.get("/health")
     def health(rec: RecommenderDep) -> dict:
-        return {"status": "healthy", "version": __version__, "assessments": len(rec.catalog)}
+        live = rec.live
+        return {
+            "status": "healthy",
+            "version": __version__,
+            "assessments": len(rec.catalog),
+            "live_data": {
+                "fetched_at": live.fetched_at,
+                "pages": len(live.pages),
+                "links_checked_at": live.links_checked_at,
+            }
+            if live
+            else None,
+        }
 
     @app.post("/recommend", response_model=RecommendResponse)
     def recommend(body: RecommendRequest, rec: RecommenderDep) -> RecommendResponse:

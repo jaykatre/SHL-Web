@@ -15,7 +15,9 @@ st.set_page_config(page_title="SHL Assessment Recommender", page_icon="🔍")
 def load_recommender() -> Recommender:
     # Cached across reruns and sessions. v1 reloaded the model on every interaction.
     s = get_settings()
-    return Recommender.from_paths(s.catalog_path, s.index_dir, s.embedding_model)
+    return Recommender.from_paths(
+        s.catalog_path, s.index_dir, s.embedding_model, s.live_data_path
+    )
 
 
 st.title("🔍 SHL Assessment Recommendation Engine")
@@ -41,3 +43,5 @@ if st.button("Recommend", type="primary", disabled=not query.strip()):
                 f"⏱ {duration} · Remote: {'Yes' if a.remote_testing else 'No'} · "
                 f"Adaptive: {'Yes' if a.adaptive_irt else 'No'} · {', '.join(a.test_type_names)}"
             )
+            if r.live_page:
+                st.caption(f"🔗 Current SHL page: [{r.live_page.title}]({r.live_page.url})")
