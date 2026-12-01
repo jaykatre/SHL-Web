@@ -42,12 +42,24 @@ python scripts/eval_review_sheet.py            # regenerates REVIEW.md
 
 ## Results
 
-Preliminary: the labels are still being reviewed.
+Preliminary: the labels are still being reviewed. Every run uses the same 60 queries; `p95` is retrieval latency on a laptop CPU, with no LLM.
 
-| Run | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | p95 ms |
-|---|---|---|---|---|---|
-| `baseline_dense`: MiniLM-L6 + FAISS | 0.620 | 0.773 | 0.876 | 0.748 | 91 |
+### Phase 3: stage-1 retrieval ablation
 
-Baseline by category (Recall@10 / nDCG@10): role 0.812 / 0.802 · paraphrase 0.816 / 0.766 · multi 0.869 / 0.859 · **jd 0.495 / 0.463**.
+| Run | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | **Recall@30** | p95 ms |
+|---|---|---|---|---|---|---|
+| `bm25`: keywords only | 0.567 | 0.713 | 0.805 | 0.695 | 0.803 | 2 |
+| `dense_minilm`: MiniLM-L6 (v1 baseline + filters) | 0.623 | 0.773 | 0.876 | 0.750 | 0.896 | 19 |
+| `hybrid_minilm`: BM25 + MiniLM, RRF | 0.654 | 0.787 | 0.891 | 0.773 | **0.920** | 19 |
+| `dense_bge_small`: bge-small-en-v1.5 | **0.672** | **0.800** | **0.946** | **0.805** | 0.900 | 48 |
+| `hybrid_bge_small`: BM25 + bge-small, RRF | 0.654 | 0.796 | 0.887 | 0.773 | 0.909 | 44 |
 
-The baseline does well when a query names a skill and falls apart on realistic job descriptions. That gap is what the hybrid retrieval and reranking phases target.
+On job-description queries only (Recall@10 / nDCG@10 / Recall@30): dense MiniLM 0.495 / 0.463 / 0.698 · hybrid MiniLM 0.468 / 0.510 / 0.712 · dense bge-small 0.583 / 0.590 / 0.706.
+
+**What this shows:**
+1. **BM25 alone is the weakest**, but it is fast (2 ms) and catches exact product names that embeddings blur.
+2. **Hybrid gives the most complete candidate pool** (best Recall@30 with both embedders), which is stage 1's job in a two-stage system: the reranker can only reorder what it's given.
+3. **Hybrid does not always improve the top 10.** With the stronger bge-small embedder, equal-weight RRF lets the weaker BM25 pull good dense results down (nDCG@10 0.805 → 0.773). Fixing the top-10 order is the reranker's job (Phase 4), so fusion weights were not tuned on this small set, which would overfit it.
+4. **The confidence intervals overlap** among the four dense and hybrid runs, so the differences are consistent but not proven. See `results/*.json` for the intervals.
+
+Stage-1 decision: **hybrid**, top 30 candidates go to the reranker. The embedding model is chosen in Phase 4 from end-to-end results after reranking.

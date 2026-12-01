@@ -28,8 +28,25 @@ class Embedder(Protocol):
     name: str
 
     def encode(self, texts: Sequence[str]) -> np.ndarray:
-        """Return float32 array of shape (n, dim) with L2-normalised rows."""
+        """Embed documents: float32 array (n, dim) with L2-normalised rows."""
         ...
+
+    def encode_query(self, text: str) -> np.ndarray:
+        """Embed one search query: float32 vector (dim,)."""
+        ...
+
+
+# Asymmetric models are trained with an instruction prefix on the *query* side
+# only. Leaving it off quietly costs retrieval quality.
+QUERY_PREFIXES = {
+    "BAAI/bge-small-en-v1.5": "Represent this sentence for searching relevant passages: ",
+    "BAAI/bge-base-en-v1.5": "Represent this sentence for searching relevant passages: ",
+}
+
+
+def index_path(index_dir: Path, model_name: str) -> Path:
+    """One index directory per embedding model, so models can be compared side by side."""
+    return index_dir / model_name.replace("/", "__")
 
 
 class SentenceTransformerEmbedder:
@@ -37,6 +54,7 @@ class SentenceTransformerEmbedder:
         from sentence_transformers import SentenceTransformer  # heavy import, keep lazy
 
         self.name = model_name
+        self.query_prefix = QUERY_PREFIXES.get(model_name, "")
         self._model = SentenceTransformer(model_name, device="cpu")
 
     def encode(self, texts: Sequence[str]) -> np.ndarray:
@@ -44,6 +62,9 @@ class SentenceTransformerEmbedder:
             list(texts), normalize_embeddings=True, convert_to_numpy=True, batch_size=64
         )
         return np.asarray(vecs, dtype="float32")
+
+    def encode_query(self, text: str) -> np.ndarray:
+        return self.encode([self.query_prefix + text])[0]
 
 
 class StaleIndexError(RuntimeError):

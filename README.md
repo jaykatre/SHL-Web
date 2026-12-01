@@ -39,7 +39,9 @@ src/shl_rec/
   data.py          catalog loading and cleaning into typed records
   index.py         FAISS dense index with ID mapping and a staleness check
   live.py          live SHL site scraper, link mapping, drift report
-  recommender.py   retrieval pipeline
+  retrieval.py     BM25, reciprocal rank fusion, filters, constraint parser
+  recommender.py   pipeline: dense + BM25 -> RRF -> filters
+  metrics.py       Recall@k, MRR, nDCG
   api.py           FastAPI service
 scripts/build_index.py    offline index build
 scripts/refresh_live_data.py  refresh the live SHL data layer
@@ -55,7 +57,7 @@ notebooks/                original scraping and RAG experiments (v1)
 - [x] **Phase 0:** security cleanup, restructure, bug fixes, tests
 - [x] **Phase 1:** live SHL data layer and scheduled refresh (see [data/README.md](data/README.md))
 - [x] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG). See [eval/README.md](eval/README.md); labels are under review
-- [ ] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters
+- [x] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters. Ablation in [eval/README.md](eval/README.md)
 - [ ] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics
 - [ ] **Phase 5:** grounded Gemini generation with citations and streaming
 - [ ] **Phase 6:** Docker, CI, logging

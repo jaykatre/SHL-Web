@@ -40,4 +40,7 @@ def evaluate_ranking(ranked: Sequence[str], relevant: set[str]) -> dict[str, flo
         "recall@10": recall_at_k(ranked, relevant, 10),
         "mrr@10": mrr_at_k(ranked, relevant, 10),
         "ndcg@10": ndcg_at_k(ranked, relevant, 10),
+        # Candidate recall: share of relevant tests in the pool handed to the reranker.
+        # A reranker can only reorder; it can't recover what stage 1 missed.
+        "recall@30": recall_at_k(ranked, relevant, 30),
     }

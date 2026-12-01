@@ -44,7 +44,7 @@ def bootstrap_ci(values: list[float], n_resamples: int = 2000, seed: int = 0) ->
     return means[int(0.025 * n_resamples)], means[int(0.975 * n_resamples) - 1]
 
 
-def run(rec: Recommender, queries: list[dict], k: int = 10) -> dict:
+def run(rec: Recommender, queries: list[dict], k: int = 30) -> dict:
     rec.recommend("warm-up query", k)  # exclude one-off lazy initialisation from latency
     per_query, latencies = [], []
     for q in queries:
@@ -58,7 +58,7 @@ def run(rec: Recommender, queries: list[dict], k: int = 10) -> dict:
              **evaluate_ranking(ranked, relevant)}
         )
 
-    metric_names = ["recall@5", "recall@10", "mrr@10", "ndcg@10"]
+    metric_names = ["recall@5", "recall@10", "mrr@10", "ndcg@10", "recall@30"]
     summary = {m: statistics.mean(r[m] for r in per_query) for m in metric_names}
     summary["ci95"] = {m: bootstrap_ci([r[m] for r in per_query]) for m in metric_names}
     summary["latency_p50_ms"] = percentile(latencies, 50)
@@ -78,20 +78,22 @@ def to_markdown(name: str, res: dict, n: int) -> str:
     lines = [
         f"### {name} ({n} queries)",
         "",
-        "| Recall@5 | Recall@10 | MRR@10 | nDCG@10 | p50 ms | p95 ms |",
-        "|---|---|---|---|---|---|",
+        "| Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Recall@30 | p50 ms | p95 ms |",
+        "|---|---|---|---|---|---|---|",
         f"| {s['recall@5']:.3f} | {s['recall@10']:.3f} | {s['mrr@10']:.3f} | {s['ndcg@10']:.3f}"
+        f" | {s['recall@30']:.3f}"
         f" | {s['latency_p50_ms']:.0f} | {s['latency_p95_ms']:.0f} |",
         "",
         "95% bootstrap CI: "
         + ", ".join(f"{m} [{lo:.3f}, {hi:.3f}]" for m, (lo, hi) in s["ci95"].items()),
         "",
-        "| Category | n | Recall@10 | MRR@10 | nDCG@10 |",
-        "|---|---|---|---|---|",
+        "| Category | n | Recall@10 | MRR@10 | nDCG@10 | Recall@30 |",
+        "|---|---|---|---|---|---|",
     ]
     for c, v in res["by_category"].items():
         lines.append(
-            f"| {c} | {v['n']} | {v['recall@10']:.3f} | {v['mrr@10']:.3f} | {v['ndcg@10']:.3f} |"
+            f"| {c} | {v['n']} | {v['recall@10']:.3f} | {v['mrr@10']:.3f} | {v['ndcg@10']:.3f}"
+            f" | {v['recall@30']:.3f} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -99,14 +101,17 @@ def to_markdown(name: str, res: dict, n: int) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True, help="label for this run, e.g. baseline_dense")
+    ap.add_argument("--mode", choices=["dense", "bm25", "hybrid"], default="hybrid")
+    ap.add_argument("--model", help="embedding model (default: EMBEDDING_MODEL setting)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
     s = get_settings()
-    rec = Recommender.from_paths(s.catalog_path, s.index_dir, s.embedding_model)
+    model = args.model or s.embedding_model
+    rec = Recommender.from_paths(s.catalog_path, s.index_dir, model, mode=args.mode)
     queries = load_queries()
     res = run(rec, queries)
-    res["config"] = {"name": args.name, "embedding_model": s.embedding_model}
+    res["config"] = {"name": args.name, "mode": args.mode, "embedding_model": model}
 
     out = EVAL_DIR / "results" / f"{args.name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

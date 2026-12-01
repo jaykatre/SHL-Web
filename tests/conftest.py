@@ -30,6 +30,9 @@ class HashingEmbedder:
         norms = np.linalg.norm(out, axis=1, keepdims=True)
         return out / np.where(norms == 0, 1, norms)
 
+    def encode_query(self, text):
+        return self.encode([text])[0]
+
 
 @pytest.fixture(scope="session")
 def catalog():

@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .config import get_settings
 from .recommender import Recommender, RecommendResult
+from .retrieval import Filters
 
 log = logging.getLogger("shl_rec")
 
@@ -27,6 +28,15 @@ log = logging.getLogger("shl_rec")
 class RecommendRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000, examples=["Java developer, 40 minutes"])
     top_k: int = Field(5, ge=1, le=10)
+    max_duration: int | None = Field(
+        None, ge=1, le=480, description="Max minutes; overrides any duration found in the query"
+    )
+    remote_only: bool = False
+
+
+class AppliedFilters(BaseModel):
+    max_duration: int | None
+    remote_only: bool
 
 
 class AssessmentOut(BaseModel):
@@ -45,6 +55,7 @@ class AssessmentOut(BaseModel):
 
 class RecommendResponse(BaseModel):
     recommended_assessments: list[AssessmentOut]
+    applied_filters: AppliedFilters
 
 
 def start_background_refresh(rec: Recommender, max_age_hours: float) -> None:
@@ -95,7 +106,10 @@ def to_response(result: RecommendResult) -> RecommendResponse:
                 score=round(r.score, 4),
             )
             for r in result.recommendations
-        ]
+        ],
+        applied_filters=AppliedFilters(
+            max_duration=result.filters.max_duration, remote_only=result.filters.remote_only
+        ),
     )
 
 
@@ -144,8 +158,12 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
     def recommend(body: RecommendRequest, rec: RecommenderDep) -> RecommendResponse:
         # Sync def on purpose: FastAPI runs it in a threadpool, so CPU-bound model
         # inference doesn't block the event loop.
-        result = rec.recommend(body.query, body.top_k)
-        log.info("query=%r top_k=%d timings_ms=%s", body.query[:80], body.top_k, result.timings_ms)
+        filters = Filters(max_duration=body.max_duration, remote_only=body.remote_only)
+        result = rec.recommend(body.query, body.top_k, filters)
+        log.info(
+            "query=%r top_k=%d filters=%s timings_ms=%s",
+            body.query[:80], body.top_k, result.filters, result.timings_ms,
+        )
         return to_response(result)
 
     return app

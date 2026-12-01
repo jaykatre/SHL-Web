@@ -1,6 +1,6 @@
 """Generate eval/REVIEW.md, a checklist for hand-verifying the eval labels.
 
-Usage: python scripts/eval_review_sheet.py [--results eval/results/baseline_dense.json]
+Usage: python scripts/eval_review_sheet.py [--results eval/results/hybrid_minilm.json]
 
 For each query it lists the labelled assessments, then the system's top 10 that are
 NOT labelled. Those are candidate false negatives: relevant tests the labeller
@@ -19,7 +19,7 @@ from shl_rec.data import load_catalog
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    default_results = PROJECT_ROOT / "eval" / "results" / "baseline_dense.json"
+    default_results = PROJECT_ROOT / "eval" / "results" / "hybrid_minilm.json"
     ap.add_argument("--results", type=Path, default=default_results)
     args = ap.parse_args()
 
