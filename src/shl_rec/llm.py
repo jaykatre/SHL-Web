@@ -20,6 +20,9 @@ Resilience patterns (each one learned from a real failure):
 - **Dead models:** a model can appear in the API's model list yet return
   404 "no longer available" (this happened to gemini-2.5-flash-lite). A 404 marks the
   model dead for the rest of the process, so it's never tried again.
+- **Daily budget:** a public demo must never be able to drain the key's quota. After
+  N API calls in a UTC day, LLM features switch off until midnight (retrieval keeps
+  working). Cache hits are free and don't count.
 - **Client-side rate limit:** a minimum interval between API calls keeps a burst
   (e.g. an evaluation run) under the free tier's requests-per-minute quota instead of
   hitting 429s. Cache hits don't count.
@@ -122,6 +125,7 @@ class GeminiClient:
         cache_path: Path | None = None,
         breaker: CircuitBreaker | None = None,
         min_interval_s: float = 0.0,
+        daily_budget: int | None = None,
     ):
         from google import genai
         from google.genai import types
@@ -136,6 +140,9 @@ class GeminiClient:
         self._dead: set[str] = set()
         self._rate_lock = threading.Lock()
         self._last_call = 0.0
+        self.daily_budget = daily_budget
+        self._budget_day = ""
+        self._calls_today = 0
         # The Gemini API rejects deadlines under 10 s with 400 INVALID_ARGUMENT (found in a live
         # smoke test: an 8 s budget silently disabled every LLM call). Clamp to the minimum.
         timeout_s = max(timeout_s, MIN_API_TIMEOUT_S)
@@ -154,8 +161,32 @@ class GeminiClient:
                 time.sleep(self.backoff_s * 2 ** (attempt - 1))
             for model in self.models:
                 if model not in self._dead:
+                    if not self._spend():
+                        return
                     self._throttle()
                     yield model
+
+    def _spend(self) -> bool:
+        """Count one API call against today's budget. False once the budget is used up."""
+        if self.daily_budget is None:
+            return True
+        with self._rate_lock:
+            today = time.strftime("%Y-%m-%d", time.gmtime())
+            if today != self._budget_day:
+                self._budget_day, self._calls_today = today, 0
+            if self._calls_today >= self.daily_budget:
+                return False
+            self._calls_today += 1
+            return True
+
+    @property
+    def budget_exhausted(self) -> bool:
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        return (
+            self.daily_budget is not None
+            and today == self._budget_day
+            and self._calls_today >= self.daily_budget
+        )
 
     def _throttle(self) -> None:
         if self.min_interval_s <= 0:
@@ -181,7 +212,7 @@ class GeminiClient:
         key = ResponseCache.key(",".join(self.models), system, prompt, schema.__name__)
         raw = self.cache.get(key)
         if raw is None:
-            if not self.breaker.allow():
+            if not self.breaker.allow() or self.budget_exhausted:
                 return None
             config = self._types.GenerateContentConfig(
                 system_instruction=system,
@@ -220,7 +251,7 @@ class GeminiClient:
         if (cached := self.cache.get(key)) is not None:
             yield cached
             return
-        if not self.breaker.allow():
+        if not self.breaker.allow() or self.budget_exhausted:
             return
         config = self._types.GenerateContentConfig(
             system_instruction=system, temperature=temperature
@@ -270,4 +301,5 @@ def make_client(settings, interactive: bool = True, cache_path: Path | None = No
         cache_path=cache_path or settings.llm_cache_path,
         breaker=CircuitBreaker() if interactive else CircuitBreaker(threshold=10**6),
         min_interval_s=settings.llm_min_interval_s if interactive else 6.0,
+        daily_budget=settings.llm_daily_budget if interactive else None,
     )

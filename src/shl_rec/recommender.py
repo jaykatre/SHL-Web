@@ -24,7 +24,13 @@ from typing import Literal
 
 from .data import Assessment, load_catalog
 from .generate import Explanation, GroundingReport, Summary, stream_explanations
-from .index import DenseIndex, Embedder, SentenceTransformerEmbedder, index_path
+from .index import (
+    DenseIndex,
+    Embedder,
+    SentenceTransformerEmbedder,
+    StaleIndexError,
+    index_path,
+)
 from .live import LiveData, LivePage
 from .llm import GeminiClient
 from .rerank import Reranker, load_reranker, to_display_score
@@ -94,10 +100,21 @@ class Recommender:
         rerank_k: int = 30,
         reranker_backend: str = "torch",
         reranker_onnx_file: str | None = None,
+        build_index_if_missing: bool = False,
     ) -> Recommender:
         catalog = load_catalog(catalog_path)
         embedder = SentenceTransformerEmbedder(embedding_model)
-        dense = DenseIndex.load(index_path(index_dir, embedding_model), catalog, embedder)
+        path = index_path(index_dir, embedding_model)
+        try:
+            dense = DenseIndex.load(path, catalog, embedder)
+        except (FileNotFoundError, StaleIndexError):
+            # Hosts that deploy straight from git (e.g. Streamlit Cloud) don't have the
+            # gitignored artifacts/ folder, so build the index once on first start (~1 min).
+            if not build_index_if_missing:
+                raise
+            log.info("No valid index at %s; building it now", path)
+            dense = DenseIndex.build(embedder, catalog)
+            dense.save(path)
         live = None
         if live_data_path and live_data_path.exists():
             live = LiveData.load(live_data_path)
@@ -146,8 +163,11 @@ class Recommender:
         return ranked, signals, timings
 
     def recommend(
-        self, query: str, top_k: int = 5, filters: Filters | None = None
+        self, query: str, top_k: int = 5, filters: Filters | None = None, use_llm: bool = True
     ) -> RecommendResult:
+        """use_llm=False skips Gemini for this call only (e.g. a visitor over their quota).
+
+        It's per call, not a shared attribute, because one Recommender serves all users."""
         t0 = time.perf_counter()
         # Explicit filters (API params) override whatever the parser read from the text.
         parsed = parse_constraints(query)
@@ -160,7 +180,7 @@ class Recommender:
             )
 
         understanding, stage1_query, llm_ms = None, query, None
-        if self.llm is not None and self.use_query_understanding:
+        if self.llm is not None and self.use_query_understanding and use_llm:
             t = time.perf_counter()
             understanding = understand_query(self.llm, query)
             llm_ms = (time.perf_counter() - t) * 1000

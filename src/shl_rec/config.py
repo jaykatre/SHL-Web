@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     gemini_fallback_models: str = "gemini-3.1-flash-lite"
     llm_timeout_s: float = 10.0  # interactive budget (the Gemini API minimum is 10 s)
     llm_min_interval_s: float = 1.0  # client-side rate limit between API calls
+    # Hard cap on Gemini API calls per UTC day (cache hits are free); None = unlimited.
+    # Each new query uses <= 2 calls, so 300 is about 150 explained queries a day.
+    llm_daily_budget: int | None = 300
+    session_query_limit: int = 20  # per-visitor LLM queries in the UI (retrieval is unlimited)
     llm_cache_path: Path | None = PROJECT_ROOT / "artifacts" / "llm_cache.json"
     query_understanding: bool = True
 

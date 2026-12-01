@@ -13,7 +13,7 @@ from shl_rec.recommender import Recommender
 st.set_page_config(page_title="SHL Assessment Recommender", page_icon="🔍")
 
 
-@st.cache_resource(show_spinner="Loading models (first run only)...")
+@st.cache_resource(show_spinner="Loading models (first start can take ~2 minutes)...")
 def load_recommender() -> Recommender:
     # Cached across reruns and sessions. v1 reloaded the model on every interaction.
     s = get_settings()
@@ -27,6 +27,7 @@ def load_recommender() -> Recommender:
         rerank_k=s.rerank_k,
         reranker_backend=s.reranker_backend,
         reranker_onnx_file=s.reranker_onnx_file,
+        build_index_if_missing=True,  # Streamlit Cloud deploys from git, without artifacts/
     )
     rec.llm = make_client(s)  # None without GEMINI_API_KEY: retrieval-only mode
     rec.use_query_understanding = s.query_understanding
@@ -37,6 +38,17 @@ st.title("🔍 SHL Assessment Recommendation Engine")
 st.caption("Describe a role or paste a job description to get matching SHL assessments.")
 
 rec = load_recommender()
+settings = get_settings()
+st.session_state.setdefault("llm_queries", 0)
+llm_allowed = rec.llm is not None and not rec.llm.budget_exhausted
+session_left = settings.session_query_limit - st.session_state.llm_queries
+if rec.llm is not None and rec.llm.budget_exhausted:
+    st.warning("Today's AI explanation budget is used up. Ranking still works fully; "
+               "explanations return at 00:00 UTC.")
+elif rec.llm is not None and session_left <= 0:
+    st.info("You've reached this session's limit for AI explanations; "
+            "ranked results still work.")
+
 query = st.text_area(
     "Job description or keywords",
     placeholder="Java developer who works with business teams, under 40 minutes",
@@ -44,7 +56,10 @@ query = st.text_area(
 top_k = st.slider("Number of recommendations", 1, 10, 5)
 
 if st.button("Recommend", type="primary", disabled=not query.strip()):
-    result = rec.recommend(query.strip(), top_k)
+    use_llm = llm_allowed and session_left > 0
+    if use_llm:
+        st.session_state.llm_queries += 1
+    result = rec.recommend(query.strip(), top_k, use_llm=use_llm)
     f = result.filters
     if not f.is_empty():
         st.info(
@@ -92,7 +107,7 @@ if st.button("Recommend", type="primary", disabled=not query.strip()):
             slots[a.id] = st.empty()  # filled in as the explanation streams
 
     # Results are on screen already; explanations stream into each card as Gemini writes them.
-    if rec.llm is not None:
+    if use_llm:
         summary_slot = st.empty()
         for slot in slots.values():
             slot.caption("✍️ Writing explanation...")

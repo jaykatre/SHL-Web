@@ -48,6 +48,7 @@ def make_client(script, models=("primary", "fallback"), breaker=None):
     c._types, c.models, c.retries, c.backoff_s = types, list(models), 0, 0
     c.cache, c.breaker = ResponseCache(None), breaker or CircuitBreaker()
     c.min_interval_s, c._dead, c._last_call = 0.0, set(), 0.0
+    c.daily_budget, c._budget_day, c._calls_today = None, "", 0
     c._rate_lock = __import__("threading").Lock()
     c._client = SimpleNamespace(models=FakeModels(script))
     return c
@@ -226,3 +227,14 @@ def test_404_model_is_marked_dead_and_skipped_next_time():
     assert c.generate_json("q1", QueryUnderstanding, "sys") == QU
     c.generate_json("q2", QueryUnderstanding, "sys")
     assert c._client.models.calls == ["primary", "fallback", "fallback"]  # primary never retried
+
+
+def test_daily_budget_caps_api_calls_but_not_cache_hits():
+    c = make_client({"primary": QU.model_dump_json(), "fallback": "x"})
+    c.daily_budget = 2
+    assert c.generate_json("a", QueryUnderstanding, "s") == QU
+    assert c.generate_json("b", QueryUnderstanding, "s") == QU
+    assert c.generate_json("c", QueryUnderstanding, "s") is None  # over budget
+    assert c.budget_exhausted
+    assert c.generate_json("a", QueryUnderstanding, "s") == QU  # cache hit: still free
+    assert c._client.models.calls == ["primary", "primary"]
