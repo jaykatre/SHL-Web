@@ -1,8 +1,11 @@
-"""The recommendation pipeline.
+"""The recommendation pipeline (two-stage retrieval).
 
     query ─┬─ dense (embeddings) top-N ─┐
-           ├─ BM25 (keywords) top-N ────┴─ RRF fusion ─ filters ─ top k
-           └─ constraint parser ─────────────────────────┘
+           ├─ BM25 (keywords) top-N ────┴─ RRF fusion ─ filters ─ top-30 ─ cross-encoder ─ top k
+           └─ constraint parser ─────────────────────────┘            rerank (stage 2)
+
+Filters run *before* reranking, so no expensive cross-encoder passes are spent
+on candidates that would be thrown away anyway.
 
 `mode` selects dense / bm25 / hybrid, so each part can be evaluated on its own
 (an ablation study). v1's Gemini "extract technical skills" rewrite was removed: it
@@ -21,6 +24,7 @@ from typing import Literal
 from .data import Assessment, load_catalog
 from .index import DenseIndex, Embedder, SentenceTransformerEmbedder, index_path
 from .live import LiveData, LivePage
+from .rerank import Reranker, load_reranker, to_display_score
 from .retrieval import BM25Index, Filters, parse_constraints, reciprocal_rank_fusion
 
 log = logging.getLogger(__name__)
@@ -53,6 +57,8 @@ class Recommender:
         live: LiveData | None = None,
         mode: Mode = "hybrid",
         n_candidates: int = 50,
+        reranker: Reranker | None = None,
+        rerank_k: int = 30,
     ):
         self.catalog = catalog
         self.by_id = {a.id: a for a in catalog}
@@ -60,7 +66,10 @@ class Recommender:
         self.embedder = embedder
         self.bm25 = BM25Index(catalog)
         self.mode = mode
-        self.n_candidates = n_candidates
+        self.reranker = reranker
+        self.rerank_k = rerank_k
+        # Stage 1 must surface at least as many candidates as stage 2 reranks.
+        self.n_candidates = max(n_candidates, rerank_k if reranker else 0)
         # Swapped wholesale by the background refresher. Assigning an attribute is
         # atomic in CPython, so readers see either the old or the new data, never a mix.
         self.live = live
@@ -73,6 +82,10 @@ class Recommender:
         embedding_model: str,
         live_data_path: Path | None = None,
         mode: Mode = "hybrid",
+        reranker_model: str | None = None,
+        rerank_k: int = 30,
+        reranker_backend: str = "torch",
+        reranker_onnx_file: str | None = None,
     ) -> Recommender:
         catalog = load_catalog(catalog_path)
         embedder = SentenceTransformerEmbedder(embedding_model)
@@ -80,11 +93,17 @@ class Recommender:
         live = None
         if live_data_path and live_data_path.exists():
             live = LiveData.load(live_data_path)
-        log.info(
-            "Loaded %d assessments, mode=%s, index=%s, live data=%s",
-            len(catalog), mode, dense.meta, live.fetched_at if live else "none",
+        reranker = (
+            load_reranker(reranker_model, reranker_backend, reranker_onnx_file)
+            if reranker_model
+            else None
         )
-        return cls(catalog, dense, embedder, live, mode)
+        log.info(
+            "Loaded %d assessments, mode=%s, reranker=%s (k=%d), index=%s, live data=%s",
+            len(catalog), mode, reranker.name if reranker else None, rerank_k, dense.meta,
+            live.fetched_at if live else "none",
+        )
+        return cls(catalog, dense, embedder, live, mode, reranker=reranker, rerank_k=rerank_k)
 
     def retrieve(self, query: str, n: int) -> tuple[list[tuple[str, float]], dict, dict]:
         """Candidate generation. Returns (ranked (id, score) pairs, signals per id, timings)."""
@@ -133,15 +152,35 @@ class Recommender:
             )
 
         ranked, signals, timings = self.retrieve(query, self.n_candidates)
+        candidates = [(aid, s) for aid, s in ranked if parsed.allows(self.by_id[aid])]
+        for stage1_rank, (aid, s) in enumerate(candidates, 1):
+            signals[aid] = {**signals[aid], "stage1_rank": stage1_rank, "stage1_score": s}
+
+        if self.reranker is not None:
+            pool = candidates[: self.rerank_k]
+            t = time.perf_counter()
+            logits = self.reranker.score(query, [self.by_id[aid].to_document() for aid, _ in pool])
+            timings["rerank"] = (time.perf_counter() - t) * 1000
+            # Stable sort: ties keep their stage-1 order.
+            order = sorted(range(len(pool)), key=lambda i: -float(logits[i]))
+            final = [(pool[i][0], to_display_score(float(logits[i]))) for i in order]
+            for i in order:
+                signals[pool[i][0]]["rerank_logit"] = float(logits[i])
+            # Candidates past the rerank cutoff keep their stage-1 order after the reranked
+            # ones. Their score is 0, since there's no rerank score on the same scale.
+            final += [(aid, 0.0) for aid, _ in candidates[self.rerank_k :]]
+        else:
+            final = candidates
+
         live = self.live  # read once so the whole response uses one consistent version
-        recs = []
-        for aid, score in ranked:
-            a = self.by_id[aid]
-            if not parsed.allows(a):
-                continue
-            page = live.current_page_for(a) if live else None
-            recs.append(Recommendation(a, score, page, signals[aid]))
-            if len(recs) == top_k:
-                break
+        recs = [
+            Recommendation(
+                self.by_id[aid],
+                score,
+                live.current_page_for(self.by_id[aid]) if live else None,
+                signals[aid],
+            )
+            for aid, score in final[:top_k]
+        ]
         timings["total"] = (time.perf_counter() - t0) * 1000
         return RecommendResult(query, recs, parsed, timings)

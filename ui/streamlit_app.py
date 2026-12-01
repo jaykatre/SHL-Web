@@ -16,7 +16,15 @@ def load_recommender() -> Recommender:
     # Cached across reruns and sessions. v1 reloaded the model on every interaction.
     s = get_settings()
     return Recommender.from_paths(
-        s.catalog_path, s.index_dir, s.embedding_model, s.live_data_path
+        s.catalog_path,
+        s.index_dir,
+        s.embedding_model,
+        s.live_data_path,
+        mode=s.retrieval_mode,
+        reranker_model=s.reranker_model or None,
+        rerank_k=s.rerank_k,
+        reranker_backend=s.reranker_backend,
+        reranker_onnx_file=s.reranker_onnx_file,
     )
 
 
@@ -32,10 +40,30 @@ top_k = st.slider("Number of recommendations", 1, 10, 5)
 
 if st.button("Recommend", type="primary", disabled=not query.strip()):
     result = rec.recommend(query.strip(), top_k)
+    f = result.filters
+    if not f.is_empty():
+        st.info(
+            "Filters read from your query: "
+            + (f"max {f.max_duration} min " if f.max_duration else "")
+            + ("· remote testing only" if f.remote_only else "")
+        )
+    t = result.timings_ms
+    st.caption(
+        f"Retrieved in {t.get('total', 0):.0f} ms "
+        f"(rerank {t.get('rerank', 0):.0f} ms over the top {rec.rerank_k} hybrid candidates)"
+        if rec.reranker else f"Retrieved in {t.get('total', 0):.0f} ms (no reranker)"
+    )
     for r in result.recommendations:
         a = r.assessment
         with st.container(border=True):
-            st.markdown(f"**[{a.name}]({a.url})** &nbsp; `score {r.score:.3f}`")
+            st.markdown(f"**[{a.name}]({a.url})**")
+            if rec.reranker:
+                moved = r.signals.get("stage1_rank")
+                st.progress(
+                    min(max(r.score, 0.0), 1.0),
+                    text=f"Relevance {r.score:.2f}"
+                    + (f" · stage-1 rank #{moved}" if moved else ""),
+                )
             st.write(a.description)
             mins = a.duration_minutes
             duration = f"{mins} min" if mins is not None else "not listed"

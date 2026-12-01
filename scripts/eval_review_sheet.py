@@ -45,7 +45,7 @@ def main() -> None:
     ]
     for q in queries:
         rel = [r["id"] for r in q["relevant"]]
-        extra = [i for i in ranked.get(q["qid"], []) if i not in rel]
+        extra = [i for i in ranked.get(q["qid"], [])[:10] if i not in rel]
         limit = f" · max {q['max_duration']} min" if q["max_duration"] else ""
         out += [f"## {q['qid']} ({q['category']}{limit})", "", f"> {q['query']}", ""]
         out += ["**Labelled relevant:**", ""] + [f"- [ ] {fmt(i)}" for i in rel] + [""]

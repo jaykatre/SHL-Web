@@ -50,7 +50,11 @@ class AssessmentOut(BaseModel):
     remote_support: str  # "Yes" | "No" (v1 contract)
     adaptive_support: str
     test_type: list[str]
-    score: float = Field(description="Retrieval relevance score (higher is better)")
+    score: float = Field(
+        description="Relevance (higher is better). With reranking on: 0-1, the sigmoid of the "
+        "cross-encoder logit, a relative signal rather than a calibrated probability. "
+        "Otherwise: the stage-1 fusion score."
+    )
 
 
 class RecommendResponse(BaseModel):
@@ -131,6 +135,11 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
                 settings.index_dir,
                 settings.embedding_model,
                 settings.live_data_path,
+                mode=settings.retrieval_mode,
+                reranker_model=settings.reranker_model or None,
+                rerank_k=settings.rerank_k,
+                reranker_backend=settings.reranker_backend,
+                reranker_onnx_file=settings.reranker_onnx_file,
             )
             if settings.live_refresh_on_startup:
                 start_background_refresh(app.state.recommender, settings.live_max_age_hours)

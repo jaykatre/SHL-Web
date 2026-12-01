@@ -2,6 +2,15 @@
 
 Recommends SHL assessments for a job description or role, using retrieval over SHL's product catalog.
 
+## Results so far
+
+| | Recall@10 | MRR@10 | nDCG@10 | nDCG@10 on job descriptions |
+|---|---|---|---|---|
+| v1 (dense MiniLM) | 0.773 | 0.876 | 0.750 | 0.463 |
+| **v2 (hybrid + cross-encoder rerank)** | **0.802** | **0.916** | **0.790** | **0.612 (+32%)** |
+
+60 labelled queries; full methodology, ablations and caveats are in [eval/README.md](eval/README.md). Reranking latency was cut from 2.0 s to 0.95 s on CPU by length bucketing plus int8 ONNX.
+
 > **Status: v2 upgrade in progress.** Hybrid retrieval, cross-encoder reranking, grounded Gemini generation, an evaluation suite with retrieval metrics, and a live deployment are being added phase by phase. See [Roadmap](#roadmap).
 
 Author: **Jay Katre** · Repository: [github.com/jaykatre/SHL-Web](https://github.com/jaykatre/SHL-Web)
@@ -40,7 +49,8 @@ src/shl_rec/
   index.py         FAISS dense index with ID mapping and a staleness check
   live.py          live SHL site scraper, link mapping, drift report
   retrieval.py     BM25, reciprocal rank fusion, filters, constraint parser
-  recommender.py   pipeline: dense + BM25 -> RRF -> filters
+  rerank.py        cross-encoder reranker (ONNX int8, length-bucketed batches)
+  recommender.py   pipeline: dense + BM25 -> RRF -> filters -> rerank top 30
   metrics.py       Recall@k, MRR, nDCG
   api.py           FastAPI service
 scripts/build_index.py    offline index build
@@ -58,7 +68,7 @@ notebooks/                original scraping and RAG experiments (v1)
 - [x] **Phase 1:** live SHL data layer and scheduled refresh (see [data/README.md](data/README.md))
 - [x] **Phase 2:** evaluation set and baseline metrics (Recall@k, MRR, nDCG). See [eval/README.md](eval/README.md); labels are under review
 - [x] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters. Ablation in [eval/README.md](eval/README.md)
-- [ ] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics
+- [x] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics. See [eval/README.md](eval/README.md)
 - [ ] **Phase 5:** grounded Gemini generation with citations and streaming
 - [ ] **Phase 6:** Docker, CI, logging
 - [ ] **Phase 7:** UI redesign

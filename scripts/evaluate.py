@@ -103,15 +103,27 @@ def main() -> None:
     ap.add_argument("--name", required=True, help="label for this run, e.g. baseline_dense")
     ap.add_argument("--mode", choices=["dense", "bm25", "hybrid"], default="hybrid")
     ap.add_argument("--model", help="embedding model (default: EMBEDDING_MODEL setting)")
+    ap.add_argument("--reranker", default="", help="cross-encoder model; empty = no reranking")
+    ap.add_argument("--rerank-k", type=int, default=30, help="candidates to rerank (377 = all)")
+    ap.add_argument("--reranker-backend", choices=["torch", "onnx"], default=None)
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
 
     s = get_settings()
     model = args.model or s.embedding_model
-    rec = Recommender.from_paths(s.catalog_path, s.index_dir, model, mode=args.mode)
+    rec = Recommender.from_paths(
+        s.catalog_path, s.index_dir, model, mode=args.mode,
+        reranker_model=args.reranker or None, rerank_k=args.rerank_k,
+        reranker_backend=args.reranker_backend or s.reranker_backend,
+        reranker_onnx_file=s.reranker_onnx_file,
+    )
     queries = load_queries()
     res = run(rec, queries)
-    res["config"] = {"name": args.name, "mode": args.mode, "embedding_model": model}
+    res["config"] = {
+        "name": args.name, "mode": args.mode, "embedding_model": model,
+        "reranker": rec.reranker.name if rec.reranker else None,
+        "rerank_k": args.rerank_k if args.reranker else None,
+    }
 
     out = EVAL_DIR / "results" / f"{args.name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

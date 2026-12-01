@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     index_dir: Path = PROJECT_ROOT / "artifacts" / "index"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
 
+    # Two-stage retrieval: hybrid stage 1 -> cross-encoder over the top rerank_k.
+    # Set RERANKER_MODEL to an empty string to disable reranking.
+    retrieval_mode: str = "hybrid"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    rerank_k: int = 30
+    # ONNX int8 + length bucketing: 2.15x faster than PyTorch fp32 with equal quality
+    # (scripts/bench_rerank.py). Falls back to PyTorch if ONNX Runtime is unavailable.
+    reranker_backend: str = "onnx"
+    reranker_onnx_file: str = "onnx/model_quint8_avx2.onnx"
+
     # Live SHL data layer (see live.py)
     live_data_path: Path = PROJECT_ROOT / "data" / "live" / "shl_live.json"
     live_refresh_on_startup: bool = False  # turned on in deployment
