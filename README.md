@@ -1,5 +1,7 @@
 # SHL Assessment Recommendation Engine
 
+[![CI](https://github.com/jaykatre/SHL-Web/actions/workflows/ci.yml/badge.svg)](https://github.com/jaykatre/SHL-Web/actions/workflows/ci.yml)
+
 Recommends SHL assessments for a job description or role, using retrieval over SHL's product catalog.
 
 ## Results so far

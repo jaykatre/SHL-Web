@@ -60,3 +60,16 @@ def test_no_crash_on_missing_duration(client, catalog):
 def test_invalid_requests_return_422(client, body):
     # v1 returned 500 (KeyError / TypeError) for these.
     assert client.post("/recommend", json=body).status_code == 422
+
+
+def test_request_id_is_generated_and_echoed(client):
+    r = client.get("/health")
+    assert len(r.headers["x-request-id"]) == 12
+    r = client.get("/health", headers={"X-Request-ID": "trace-abc"})
+    assert r.headers["x-request-id"] == "trace-abc"
+
+
+def test_malformed_request_id_is_replaced(client):
+    r = client.get("/health", headers={"X-Request-ID": "bad id\twith spaces"})
+    assert r.headers["x-request-id"] != "bad id\twith spaces"
+    assert len(r.headers["x-request-id"]) == 12

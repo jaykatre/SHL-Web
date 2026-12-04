@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
+import time
+import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -34,6 +37,7 @@ from .recommender import Recommender, RecommendResult
 from .retrieval import Filters
 
 log = logging.getLogger("shl_rec")
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
 class RecommendRequest(BaseModel):
@@ -175,6 +179,31 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="SHL Assessment Recommendation API", version=__version__, lifespan=lifespan)
+
+    @app.middleware("http")
+    async def access_log(request: Request, call_next):
+        """One log line per request with a request ID, so a slow or failed call can be traced.
+
+        The ID is taken from the client's X-Request-ID header if present (e.g. set by a
+        proxy) or generated, then echoed back in the response header.
+        """
+        request_id = request.headers.get("x-request-id", "")
+        if not _REQUEST_ID_RE.fullmatch(request_id):  # untrusted: no newlines into the log
+            request_id = uuid.uuid4().hex[:12]
+        start = time.perf_counter()
+        try:
+            response = await call_next(request)
+        except Exception:
+            log.exception("rid=%s %s %s failed", request_id, request.method, request.url.path)
+            raise
+        elapsed_ms = (time.perf_counter() - start) * 1000
+        response.headers["X-Request-ID"] = request_id
+        # For /recommend/stream this is time to first byte: the body streams afterwards.
+        log.info(
+            "rid=%s %s %s %d %.0fms",
+            request_id, request.method, request.url.path, response.status_code, elapsed_ms,
+        )
+        return response
 
     @app.get("/health")
     def health(rec: RecommenderDep) -> dict:

@@ -101,7 +101,19 @@ def load_reranker(model_name: str, backend: str = "torch", onnx_file: str | None
 
     if backend == "onnx":
         try:
-            return CrossEncoderReranker(model_name, backend="onnx", onnx_file=onnx_file)
+            # Loading ONNX by repo name lists the repo's files on the Hub, which fails
+            # offline (or in a Hub outage) even when every file is cached. Load from the
+            # local snapshot folder when there is one, so a baked Docker image needs no network.
+            source = model_name
+            try:
+                from huggingface_hub import snapshot_download
+
+                source = snapshot_download(model_name, local_files_only=True)
+            except Exception:
+                pass  # not cached yet: let sentence-transformers download it
+            rr = CrossEncoderReranker(source, backend="onnx", onnx_file=onnx_file)
+            rr.name = f"{model_name} [{onnx_file or 'onnx'}]"
+            return rr
         except Exception as e:  # missing onnxruntime/optimum, no network for the file list, ...
             logging.getLogger(__name__).warning(
                 "ONNX reranker unavailable (%s: %s); falling back to PyTorch",
