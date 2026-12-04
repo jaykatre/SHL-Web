@@ -7,6 +7,14 @@ The page renders in this order, so the visitor never stares at a blank screen:
   2. a "why it fits" line per result, streamed in as Gemini writes them
 """
 
+import sys
+from pathlib import Path
+
+# Import shl_rec from this checkout, not an installed copy. Streamlit Cloud installs
+# the package once and reinstalls only when requirements.txt changes, so after a
+# git push the installed copy would be stale while this UI file is new.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
 import streamlit as st
 
 from shl_rec.config import get_settings
