@@ -2,11 +2,27 @@
 
 [![CI](https://github.com/jaykatre/SHL-Web/actions/workflows/ci.yml/badge.svg)](https://github.com/jaykatre/SHL-Web/actions/workflows/ci.yml)
 
-Recommends SHL assessments for a job description or role, using retrieval over SHL's product catalog.
+Recommends SHL assessments for a job description or role: hybrid retrieval and cross-encoder
+reranking over SHL's 377-item catalog, with Gemini for query understanding and grounded
+"why it fits" explanations.
 
 **▶ Live demo:** https://shl-web-ixdpdgabbsrz6abm3ua3hq.streamlit.app/ (free hosting: if the app has been idle, it takes about a minute to wake up)
 
-## Results so far
+<p align="center"><img src="docs/screenshot.png" alt="The app: an example query, filters, and ranked assessments with a grounded explanation" width="620"></p>
+
+## How it works
+
+```
+query ──► Gemini query understanding (≤ 3 s budget; skipped if slower)
+      ──► dense (MiniLM + FAISS) ∥ BM25 ──► reciprocal rank fusion ──► duration/remote filters
+      ──► cross-encoder rerank of the top 30 (int8 ONNX, CPU)      ──► results in ~0.3-0.5 s
+      ──► Gemini explanations, streamed; any citation outside the results is dropped
+```
+
+The LLM is an enhancement, never a dependency: without a key, over quota, or when Gemini is
+slow or down, ranking still works and the UI says what was skipped.
+
+## Results
 
 | | Recall@10 | MRR@10 | nDCG@10 | nDCG@10 on job descriptions |
 |---|---|---|---|---|
@@ -16,7 +32,21 @@ Recommends SHL assessments for a job description or role, using retrieval over S
 
 60 labelled queries; full methodology, ablations and caveats are in [eval/README.md](eval/README.md). Reranking latency was cut from 2.0 s to 0.95 s on CPU by length bucketing plus int8 ONNX. Gemini explanations: 300/300 delivered, 0 hallucinated citations, 0 contradicted durations.
 
-> **Status: v2 upgrade in progress.** Hybrid retrieval, cross-encoder reranking, grounded Gemini generation, an evaluation suite with retrieval metrics, and a live deployment are being added phase by phase. See [Roadmap](#roadmap).
+## Engineering notes
+
+Problems found and fixed along the way, with the reasoning, in case they are useful to others:
+
+- **Latency budget for the LLM.** On a day Gemini was overloaded (8-12 s replies, 503s), the
+  page sat blank. Query understanding now runs in a worker thread with a 3 s deadline; past it,
+  ranking uses the raw query and the late answer still lands in the cache for repeats.
+- **Grounded generation.** Explanations must cite result IDs; the stream is validated as it
+  arrives, and any line citing an assessment outside the results is dropped (0 of 300 in eval).
+- **CI caught what a dev machine hid.** A fresh install exposed an undeclared dependency
+  (`google-genai`); a site-packages install broke path resolution; the ONNX reranker silently
+  fell back to PyTorch when the Hugging Face Hub was unreachable; pip's resolver gave up on the
+  Docker build (fixed with uv). Each now has a fix and, where possible, a check in CI.
+- **Deploying from git.** Streamlit Cloud reinstalls the package only when `requirements.txt`
+  changes, so the UI imports `shl_rec` from the checkout to keep code and UI in step.
 
 Author: **Jay Katre** · Repository: [github.com/jaykatre/SHL-Web](https://github.com/jaykatre/SHL-Web)
 
@@ -28,7 +58,7 @@ Requires Python 3.11+.
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |   macOS/Linux: source .venv/bin/activate
 pip install -e ".[ui,dev]"
-cp .env.example .env              # add GEMINI_API_KEY (not needed yet)
+cp .env.example .env              # optional: add GEMINI_API_KEY for the LLM features
 python scripts/build_index.py     # embed the catalog into artifacts/index/
 uvicorn shl_rec.api:app --reload  # API at http://127.0.0.1:8000/docs
 streamlit run ui/streamlit_app.py # UI
@@ -50,6 +80,16 @@ explanation as it's written, then a `done` event with grounding stats.
 `GET /health` returns service status, live-data freshness and LLM status. Interactive docs are at `/docs`.
 Without `GEMINI_API_KEY` everything still works in retrieval-only mode.
 
+## Deployment
+
+- **Streamlit Community Cloud** (the live demo): main file `ui/streamlit_app.py`, dependencies
+  from `requirements.txt` (CPU-only PyTorch), `GEMINI_API_KEY` in the app's Secrets. The index
+  is built on first start. A shared daily Gemini budget and a per-session limit protect the
+  free-tier quota.
+- **Docker** (any container host, e.g. Hugging Face Spaces): `docker build -t shl-rec .` then
+  `docker run -p 7860:7860 -e GEMINI_API_KEY=... shl-rec`. Models and the index are baked into
+  the image, so it starts without downloads; CI builds it and runs a recommendation offline.
+
 ## Project layout
 
 ```
@@ -68,8 +108,9 @@ src/shl_rec/
   api.py           FastAPI service
 scripts/build_index.py    offline index build
 scripts/refresh_live_data.py  refresh the live SHL data layer
-.github/workflows/        weekly live-site check
-ui/streamlit_app.py       web UI
+.github/workflows/        CI (lint, tests, Docker build + smoke test) and weekly live-site check
+ui/streamlit_app.py       web UI (the live demo)
+Dockerfile                container image with models and index baked in
 tests/                    pytest suite
 data/                     catalog snapshot (see data/README.md)
 notebooks/                original scraping and RAG experiments (v1)
@@ -83,6 +124,9 @@ notebooks/                original scraping and RAG experiments (v1)
 - [x] **Phase 3:** hybrid retrieval (BM25 + dense, RRF) and metadata filters. Ablation in [eval/README.md](eval/README.md)
 - [x] **Phase 4:** two-stage retrieval with cross-encoder reranking, before/after metrics. See [eval/README.md](eval/README.md)
 - [x] **Phase 5:** Gemini query understanding plus grounded, streamed explanations with citations, and a resilient LLM client
-- [ ] **Phase 6:** Docker, CI, logging
-- [ ] **Phase 7:** UI redesign
-- [ ] **Phase 8:** live deployment with rate limiting
+- [x] **Phase 6:** Docker image, CI (lint, tests on 3.11/3.12, Docker build + offline smoke test), request-ID access logging
+- [x] **Phase 7:** UI redesign (examples, filters, streamed explanations) and a latency budget for the LLM
+- [x] **Phase 8:** live deployment on Streamlit Community Cloud with quota protection
+
+Possible next steps: finish the label review (`eval/REVIEW.md`) and re-run the metrics; a
+fine-tuned bi-encoder on job-description queries, the weakest category.
