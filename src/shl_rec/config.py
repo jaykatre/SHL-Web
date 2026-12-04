@@ -4,13 +4,31 @@ Secrets (the Gemini key) live only in the environment, never in code. Every othe
 value has a sensible default so the app runs with zero configuration.
 """
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+def _find_project_root() -> Path:
+    """The folder holding data/ (and artifacts/).
+
+    From a source checkout or an editable install, that is two levels above this file.
+    A regular install (e.g. Streamlit Cloud's `pip install .`) moves this file into
+    site-packages, so fall back to the working directory, which hosts set to the repo.
+    SHL_PROJECT_ROOT overrides both.
+    """
+    if env := os.environ.get("SHL_PROJECT_ROOT"):
+        return Path(env).resolve()
+    for candidate in (Path(__file__).resolve().parents[2], Path.cwd()):
+        if (candidate / "data" / "catalog_snapshot.csv").is_file():
+            return candidate
+    return Path.cwd()
+
+
+PROJECT_ROOT = _find_project_root()
 
 
 class Settings(BaseSettings):
