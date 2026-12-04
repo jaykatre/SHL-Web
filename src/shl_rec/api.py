@@ -149,6 +149,26 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def build_recommender(settings, build_index_if_missing: bool = False) -> Recommender:
+    """The production recommender, configured from settings (models, reranker, LLM)."""
+    rec = Recommender.from_paths(
+        settings.catalog_path,
+        settings.index_dir,
+        settings.embedding_model,
+        settings.live_data_path,
+        mode=settings.retrieval_mode,
+        reranker_model=settings.reranker_model or None,
+        rerank_k=settings.rerank_k,
+        reranker_backend=settings.reranker_backend,
+        reranker_onnx_file=settings.reranker_onnx_file,
+        build_index_if_missing=build_index_if_missing,
+    )
+    rec.llm = make_client(settings)
+    rec.use_query_understanding = settings.query_understanding
+    rec.understand_budget_s = settings.understand_budget_s
+    return rec
+
+
 class RateLimiter:
     """Sliding-window limit per client: at most `limit` requests in any `window_s` seconds.
 
@@ -204,23 +224,10 @@ def create_app(
             level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
         )
         logging.getLogger("httpx").setLevel(logging.WARNING)
-        if recommender is not None:  # injected (tests): no disk or network
+        if recommender is not None:  # injected (tests, or a host that built it already)
             app.state.recommender = recommender
         else:
-            app.state.recommender = Recommender.from_paths(
-                settings.catalog_path,
-                settings.index_dir,
-                settings.embedding_model,
-                settings.live_data_path,
-                mode=settings.retrieval_mode,
-                reranker_model=settings.reranker_model or None,
-                rerank_k=settings.rerank_k,
-                reranker_backend=settings.reranker_backend,
-                reranker_onnx_file=settings.reranker_onnx_file,
-            )
-            app.state.recommender.llm = make_client(settings)
-            app.state.recommender.use_query_understanding = settings.query_understanding
-            app.state.recommender.understand_budget_s = settings.understand_budget_s
+            app.state.recommender = build_recommender(settings)
             if settings.live_refresh_on_startup:
                 start_background_refresh(app.state.recommender, settings.live_max_age_hours)
         yield

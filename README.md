@@ -90,9 +90,11 @@ Without `GEMINI_API_KEY` everything still works in retrieval-only mode.
   `docker run -p 7860:7860 shl-rec` for the UI, or add `-e APP=api` for the API (`/docs`).
   Add `-e GEMINI_API_KEY=...` for the LLM features. Models and the index are baked into the
   image, so it starts without downloads; CI builds it and tests both modes.
-- **Hugging Face Spaces** (the public API): create a Docker Space and upload the two files in
-  [`deploy/hf-space/`](deploy/hf-space/), which build the image from this repo. Set
-  `GEMINI_API_KEY` as a Space secret. The API allows 30 requests per minute per client.
+- **Hugging Face Spaces** (the public API, free Gradio SDK): create a Gradio Space and upload
+  the three files in [`deploy/hf-space/`](deploy/hf-space/). `app.py` clones this repo, builds
+  the index, and serves the FastAPI app (`/docs`, `/recommend`) with a small Gradio UI at
+  `/ui`; `requirements.txt` is a fully pinned lock. Set `GEMINI_API_KEY` as a Space secret.
+  A Space restart deploys the latest `main`. The API allows 30 requests per minute per client.
 
 ## Project layout
 
