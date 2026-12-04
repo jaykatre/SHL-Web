@@ -88,3 +88,14 @@ jobs:
           done
           docker logs app
           exit 1
+      - name: Container serves the API (APP=api)
+        run: |
+          docker run -d --name api -p 7861:7860 -e APP=api -e GEMINI_API_KEY= shl-rec:ci
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:7861/health; then echo; break; fi
+            sleep 3
+          done
+          curl -fsS -X POST http://localhost:7861/recommend -H "Content-Type: application/json" \
+            -d '{"query": "Java developer who works with business teams", "top_k": 3}' \
+            | python3 -c "import sys, json; r = json.load(sys.stdin)['recommended_assessments']; print([a['name'] for a in r]); assert len(r) == 3" \
+            || { docker logs api; exit 1; }

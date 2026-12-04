@@ -21,12 +21,13 @@ import re
 import threading
 import time
 import uuid
+from collections import defaultdict, deque
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
@@ -148,8 +149,53 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-def create_app(recommender: Recommender | None = None) -> FastAPI:
-    """App factory. Tests inject a lightweight recommender; production loads from settings."""
+class RateLimiter:
+    """Sliding-window limit per client: at most `limit` requests in any `window_s` seconds.
+
+    In memory, so per process; enough for a single-container demo. The hard cap on cost
+    is the LLM client's daily budget; this keeps one client from hogging the CPU.
+    """
+
+    def __init__(self, limit: int, window_s: float = 60.0):
+        self.limit, self.window_s = limit, window_s
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def check(self, key: str) -> float | None:
+        """Record a hit. Returns None if allowed, else seconds until the next slot frees."""
+        now = time.monotonic()
+        with self._lock:
+            hits = self._hits[key]
+            while hits and now - hits[0] >= self.window_s:
+                hits.popleft()
+            if len(hits) >= self.limit:
+                return self.window_s - (now - hits[0])
+            hits.append(now)
+            if len(self._hits) > 10_000:  # drop idle clients so memory stays bounded
+                for k in [k for k, v in self._hits.items() if not v]:
+                    del self._hits[k]
+            return None
+
+
+def client_key(request: Request) -> str:
+    # Behind a proxy (Hugging Face, Render) the socket address is the proxy, so use the
+    # first X-Forwarded-For entry. A client can spoof it to dodge the limit, which is
+    # acceptable: the LLM daily budget, not this, is what caps spending.
+    forwarded = request.headers.get("x-forwarded-for", "")
+    return forwarded.split(",")[0].strip() or (request.client.host if request.client else "?")
+
+
+def create_app(
+    recommender: Recommender | None = None, rate_limit_per_minute: int | None = None
+) -> FastAPI:
+    """App factory. Tests inject a lightweight recommender; production loads from settings.
+
+    rate_limit_per_minute: per-client limit on /recommend*; None reads it from settings,
+    0 disables it.
+    """
+    if rate_limit_per_minute is None:
+        rate_limit_per_minute = get_settings().rate_limit_per_minute
+    limiter = RateLimiter(rate_limit_per_minute) if rate_limit_per_minute > 0 else None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -192,6 +238,15 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
         if not _REQUEST_ID_RE.fullmatch(request_id):  # untrusted: no newlines into the log
             request_id = uuid.uuid4().hex[:12]
         start = time.perf_counter()
+        if limiter and request.url.path.startswith("/recommend"):
+            retry_after = limiter.check(client_key(request))
+            if retry_after is not None:
+                log.info("rid=%s rate limited", request_id)
+                return JSONResponse(
+                    {"detail": "Too many requests; please slow down."},
+                    status_code=429,
+                    headers={"Retry-After": str(int(retry_after) + 1), "X-Request-ID": request_id},
+                )
         try:
             response = await call_next(request)
         except Exception:
@@ -205,6 +260,11 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
             request_id, request.method, request.url.path, response.status_code, elapsed_ms,
         )
         return response
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        # Hosts like Hugging Face Spaces open "/": show the interactive docs, not a 404.
+        return RedirectResponse("/docs")
 
     @app.get("/health")
     def health(rec: RecommenderDep) -> dict:

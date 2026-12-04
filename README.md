@@ -86,9 +86,13 @@ Without `GEMINI_API_KEY` everything still works in retrieval-only mode.
   from `requirements.txt` (CPU-only PyTorch), `GEMINI_API_KEY` in the app's Secrets. The index
   is built on first start. A shared daily Gemini budget and a per-session limit protect the
   free-tier quota.
-- **Docker** (any container host, e.g. Hugging Face Spaces): `docker build -t shl-rec .` then
-  `docker run -p 7860:7860 -e GEMINI_API_KEY=... shl-rec`. Models and the index are baked into
-  the image, so it starts without downloads; CI builds it and runs a recommendation offline.
+- **Docker**, one image in two modes: `docker build -t shl-rec .`, then
+  `docker run -p 7860:7860 shl-rec` for the UI, or add `-e APP=api` for the API (`/docs`).
+  Add `-e GEMINI_API_KEY=...` for the LLM features. Models and the index are baked into the
+  image, so it starts without downloads; CI builds it and tests both modes.
+- **Hugging Face Spaces** (the public API): create a Docker Space and upload the two files in
+  [`deploy/hf-space/`](deploy/hf-space/), which build the image from this repo. Set
+  `GEMINI_API_KEY` as a Space secret. The API allows 30 requests per minute per client.
 
 ## Project layout
 

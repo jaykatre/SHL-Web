@@ -6,7 +6,7 @@ from shl_rec.api import create_app
 
 @pytest.fixture(scope="module")
 def client(recommender):
-    with TestClient(create_app(recommender)) as c:
+    with TestClient(create_app(recommender, rate_limit_per_minute=0)) as c:
         yield c
 
 
@@ -73,3 +73,34 @@ def test_malformed_request_id_is_replaced(client):
     r = client.get("/health", headers={"X-Request-ID": "bad id\twith spaces"})
     assert r.headers["x-request-id"] != "bad id\twith spaces"
     assert len(r.headers["x-request-id"]) == 12
+
+
+def test_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code in (302, 307) and r.headers["location"] == "/docs"
+
+
+def test_rate_limit_is_per_client_and_only_on_recommend(recommender):
+    with TestClient(create_app(recommender, rate_limit_per_minute=2)) as c:
+        a = {"X-Forwarded-For": "1.1.1.1"}
+        body = {"query": "java", "top_k": 1}
+        assert c.post("/recommend", json=body, headers=a).status_code == 200
+        assert c.post("/recommend", json=body, headers=a).status_code == 200
+        r = c.post("/recommend", json=body, headers=a)
+        assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
+        # another client still gets through, and /health is never limited
+        b = {"X-Forwarded-For": "2.2.2.2"}
+        assert c.post("/recommend", json=body, headers=b).status_code == 200
+        assert c.get("/health", headers=a).status_code == 200
+
+
+def test_rate_limiter_window_slides():
+    from shl_rec.api import RateLimiter
+
+    rl = RateLimiter(limit=1, window_s=0.05)
+    assert rl.check("x") is None
+    assert rl.check("x") is not None
+    import time
+
+    time.sleep(0.06)
+    assert rl.check("x") is None

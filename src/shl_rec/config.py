@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # Hard cap on Gemini API calls per UTC day (cache hits are free); None = unlimited.
     # Each new query uses <= 2 calls, so 300 is about 150 explained queries a day.
     llm_daily_budget: int | None = 300
+    rate_limit_per_minute: int = 30  # per-client API limit on /recommend*; 0 disables
     session_query_limit: int = 20  # per-visitor LLM queries in the UI (retrieval is unlimited)
     llm_cache_path: Path | None = PROJECT_ROOT / "artifacts" / "llm_cache.json"
     query_understanding: bool = True
