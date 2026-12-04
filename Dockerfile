@@ -16,13 +16,17 @@ RUN useradd -m -u 1000 user
 WORKDIR /app
 
 # Dependencies first, so code changes don't invalidate this (slow) layer.
-# CPU-only PyTorch: the CUDA build is ~2 GB larger and there is no GPU here.
-# Editable install (-e): config.PROJECT_ROOT is derived from the package's file
-# location, so the code must stay at /app/src rather than move into site-packages.
-COPY pyproject.toml README.md ./
+# Same requirements.txt as Streamlit Cloud (CPU-only PyTorch via the extra index).
+# uv, not pip: pip's resolver backtracked for minutes through old transformers and
+# tokenizers releases and then gave up. unsafe-best-match lets uv pick each package's
+# best version across PyPI and the PyTorch index (both trusted here); otherwise stale
+# copies on the PyTorch index (e.g. requests 2.28) make the requirements unsatisfiable.
+# SHL_PROJECT_ROOT: the package is installed into site-packages, and data/ lives in /app.
+ENV SHL_PROJECT_ROOT=/app
+COPY pyproject.toml README.md requirements.txt ./
 COPY src ./src
-RUN pip install torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install -e ".[ui]"
+RUN pip install uv \
+ && uv pip install --system --index-strategy unsafe-best-match -r requirements.txt
 
 COPY data ./data
 COPY scripts ./scripts
