@@ -4,6 +4,8 @@
 
 Recommends SHL assessments for a job description or role, using retrieval over SHL's product catalog.
 
+**▶ Live demo:** https://shl-web-ixdpdgabbsrz6abm3ua3hq.streamlit.app/ (free hosting: if the app has been idle, it takes about a minute to wake up)
+
 ## Results so far
 
 | | Recall@10 | MRR@10 | nDCG@10 | nDCG@10 on job descriptions |
