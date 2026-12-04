@@ -40,7 +40,14 @@ jobs:
       # Tests are hermetic: a hashing embedder stands in for the model, and the
       # Gemini and cross-encoder clients are stubbed, so no downloads and no API key.
       - name: Test
-        run: pytest
+        run: |
+          set -o pipefail
+          pytest -rf --tb=short 2>&1 | tee pytest.log
+      # Surface failures as annotations, visible on the run page and on PRs.
+      - name: Report test failures
+        if: failure()
+        run: |
+          tail -n 60 pytest.log | python -c "import sys; print('::error title=pytest::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
 
   docker:
     needs: test
