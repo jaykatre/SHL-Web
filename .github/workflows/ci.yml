@@ -55,15 +55,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
       - name: Build image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          load: true
-          tags: shl-rec:ci
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+        run: |
+          set -o pipefail
+          docker build --progress=plain -t shl-rec:ci . 2>&1 | tee build.log
+      - name: Report build failure
+        if: failure()
+        run: |
+          grep -v '^#[0-9]* \(sha256\|extracting\|transferring\)' build.log | tail -n 80 | python3 -c "import sys; print('::error title=docker build::' + sys.stdin.read().replace('%','%25').replace('\r','').replace('\n','%0A'))"
       - name: Smoke test with models baked in (Hugging Face offline)
         run: |
           docker run --rm -e HF_HUB_OFFLINE=1 -e GEMINI_API_KEY= shl-rec:ci python -c "
