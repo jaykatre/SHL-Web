@@ -18,6 +18,8 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal
@@ -56,7 +58,8 @@ class RecommendResult:
     recommendations: list[Recommendation]
     filters: Filters = field(default_factory=Filters)
     timings_ms: dict[str, float] = field(default_factory=dict)
-    understanding: QueryUnderstanding | None = None  # None: LLM off or failed
+    understanding: QueryUnderstanding | None = None  # None: LLM off, failed or too slow
+    understanding_timed_out: bool = False  # Gemini missed the latency budget
 
 
 class Recommender:
@@ -84,6 +87,11 @@ class Recommender:
         # Optional LLM (set by the app when GEMINI_API_KEY exists). Everything works without it.
         self.llm: GeminiClient | None = None
         self.use_query_understanding = True
+        # Max seconds to wait for query understanding before ranking without it. None waits
+        # as long as the client allows (offline eval). Interactive apps set a short budget:
+        # QU only refines the search, so a slow Gemini must not hold up the results.
+        self.understand_budget_s: float | None = None
+        self._llm_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="qu")
         # Swapped wholesale by the background refresher. Assigning an attribute is
         # atomic in CPython, so readers see either the old or the new data, never a mix.
         self.live = live
@@ -179,10 +187,18 @@ class Recommender:
                 remote_only=filters.remote_only or parsed.remote_only,
             )
 
-        understanding, stage1_query, llm_ms = None, query, None
+        understanding, stage1_query, llm_ms, timed_out = None, query, None, False
         if self.llm is not None and self.use_query_understanding and use_llm:
             t = time.perf_counter()
-            understanding = understand_query(self.llm, query)
+            future = self._llm_pool.submit(understand_query, self.llm, query)
+            try:
+                understanding = future.result(timeout=self.understand_budget_s)
+            except FutureTimeout:
+                # Rank on the user's words alone. The call keeps running in the background
+                # and its answer lands in the LLM cache, so a repeat of this query gets it.
+                timed_out = True
+                log.info("Query understanding exceeded %.1fs; ranking without it",
+                         self.understand_budget_s)
             llm_ms = (time.perf_counter() - t) * 1000
             if understanding is not None:
                 # Expand, don't replace: a weak rewrite adds noise but can't delete intent.
@@ -227,7 +243,7 @@ class Recommender:
             for aid, score in final[:top_k]
         ]
         timings["total"] = (time.perf_counter() - t0) * 1000
-        return RecommendResult(query, recs, parsed, timings, understanding)
+        return RecommendResult(query, recs, parsed, timings, understanding, timed_out)
 
     def explain(
         self, result: RecommendResult, report: GroundingReport | None = None

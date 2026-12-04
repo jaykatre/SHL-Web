@@ -174,6 +174,7 @@ def create_app(recommender: Recommender | None = None) -> FastAPI:
             )
             app.state.recommender.llm = make_client(settings)
             app.state.recommender.use_query_understanding = settings.query_understanding
+            app.state.recommender.understand_budget_s = settings.understand_budget_s
             if settings.live_refresh_on_startup:
                 start_background_refresh(app.state.recommender, settings.live_max_age_hours)
         yield

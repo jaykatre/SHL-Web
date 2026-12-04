@@ -194,6 +194,25 @@ def test_understanding_expands_query_and_fills_duration(recommender):
         recommender.llm = None
 
 
+def test_slow_understanding_is_skipped_after_the_budget(recommender):
+    import time
+
+    class SlowLLM(FakeLLM):
+        def generate_json(self, prompt, schema, system):
+            time.sleep(1.0)
+            return QU
+
+    recommender.llm, recommender.understand_budget_s = SlowLLM(), 0.1
+    try:
+        t = time.perf_counter()
+        r = recommender.recommend("keep our servers running", 5)
+        assert time.perf_counter() - t < 0.8  # didn't wait for the 1 s LLM call
+        assert r.understanding is None and r.understanding_timed_out
+        assert len(r.recommendations) == 5  # still ranked, on the raw query
+    finally:
+        recommender.llm, recommender.understand_budget_s = None, None
+
+
 def test_no_llm_means_no_explanations(recommender):
     r = recommender.recommend("java", 3)
     assert r.understanding is None and list(recommender.explain(r)) == []

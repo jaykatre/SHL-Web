@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     session_query_limit: int = 20  # per-visitor LLM queries in the UI (retrieval is unlimited)
     llm_cache_path: Path | None = PROJECT_ROOT / "artifacts" / "llm_cache.json"
     query_understanding: bool = True
+    # Interactive latency budget for query understanding; past it, rank without the LLM.
+    # The API's own minimum timeout (10 s) is far too long for someone waiting on results.
+    understand_budget_s: float = 3.0
 
     catalog_path: Path = PROJECT_ROOT / "data" / "catalog_snapshot.csv"
     index_dir: Path = PROJECT_ROOT / "artifacts" / "index"
