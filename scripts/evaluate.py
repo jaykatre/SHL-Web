@@ -127,6 +127,8 @@ def main() -> None:
     ap.add_argument("--reranker", default="", help="cross-encoder model; empty = no reranking")
     ap.add_argument("--rerank-k", type=int, default=30, help="candidates to rerank (377 = all)")
     ap.add_argument("--reranker-backend", choices=["torch", "onnx"], default=None)
+    ap.add_argument("--runtime", choices=["sentence-transformers", "onnxruntime"], default=None,
+                    help="model runtime (default: MODEL_RUNTIME setting)")
     ap.add_argument("--llm", action="store_true", help="enable Gemini query understanding")
     ap.add_argument("--explain", action="store_true", help="also generate + check explanations")
     args = ap.parse_args()
@@ -139,6 +141,8 @@ def main() -> None:
         reranker_model=args.reranker or None, rerank_k=args.rerank_k,
         reranker_backend=args.reranker_backend or s.reranker_backend,
         reranker_onnx_file=s.reranker_onnx_file,
+        model_runtime=args.runtime or s.model_runtime,
+        build_index_if_missing=True,
     )
     if args.llm or args.explain:
         # Patient client (eval isn't latency-sensitive) and a committed cache, so the
@@ -154,6 +158,7 @@ def main() -> None:
         "reranker": rec.reranker.name if rec.reranker else None,
         "rerank_k": args.rerank_k if args.reranker else None,
         "query_understanding": args.llm,
+        "runtime": args.runtime or s.model_runtime,
     }
 
     out = EVAL_DIR / "results" / f"{args.name}.json"

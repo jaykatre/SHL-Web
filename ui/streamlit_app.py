@@ -51,6 +51,7 @@ def load_recommender() -> Recommender:
         reranker_backend=s.reranker_backend,
         reranker_onnx_file=s.reranker_onnx_file,
         build_index_if_missing=True,  # Streamlit Cloud deploys from git, without artifacts/
+        model_runtime=s.model_runtime,
     )
     rec.llm = make_client(s)  # None without GEMINI_API_KEY: retrieval-only mode
     rec.use_query_understanding = s.query_understanding

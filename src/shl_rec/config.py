@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     catalog_path: Path = PROJECT_ROOT / "data" / "catalog_snapshot.csv"
     index_dir: Path = PROJECT_ROOT / "artifacts" / "index"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # "onnxruntime": no PyTorch, fits 512 MB hosts; same rankings (eval/README.md).
+    # "sentence-transformers": PyTorch, needs `pip install .[torch]`.
+    model_runtime: str = "onnxruntime"
 
     # Two-stage retrieval: hybrid stage 1 -> cross-encoder over the top rerank_k.
     # Set RERANKER_MODEL to an empty string to disable reranking.

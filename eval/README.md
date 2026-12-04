@@ -125,6 +125,22 @@ A local cross-encoder is free, deterministic and works offline.
 - Quality peaks around k = 20–30. Deeper pools add near-miss distractors the reranker sometimes promotes, so k = 50 and "all" are worse overall **and** much slower. That's why stage 2 reranks only the top k.
 - The one exception: on job descriptions, reranking everything finds more (JD nDCG 0.637), because stage 1 misses some relevant tests for long, implicit queries. That points at **stage-1 query understanding** as the next lever, addressed with Gemini in Phase 5.
 
+#### Running without PyTorch (`MODEL_RUNTIME=onnxruntime`, the default since the Render deploy)
+
+Free hosts give 512 MB of RAM, and PyTorch alone uses more than that. `src/shl_rec/onnx_models.py` runs the same two models with ONNX Runtime and `tokenizers`: the official ONNX exports, mean pooling and normalisation written in NumPy, and the same length bucketing. The index is rebuilt with ONNX embeddings, as it would be in deployment.
+
+| Runtime | Recall@5 | Recall@10 | MRR@10 | nDCG@10 | Recall@30 |
+|---|---|---|---|---|---|
+| sentence-transformers (PyTorch) | 0.675 | 0.802 | 0.916 | 0.790 | 0.920 |
+| **onnxruntime, no PyTorch** | 0.672 | 0.806 | 0.903 | 0.789 | 0.920 |
+
+- **Embeddings are identical**: cosine similarity 1.000000 between the two runtimes, on every document checked.
+- **Reranker logits differ slightly** (correlation 0.996 with fp32 PyTorch, the same level as sentence-transformers' own int8 path at 0.995). That noise is dynamic int8 quantisation, and it swaps a few near-ties: nDCG@10 moves by 0.001.
+- **Footprint:** installed packages 422 MB instead of 1,455 MB, and about 360 MB of resident memory with both models loaded and queries served.
+- **On one CPU core** (emulated with one ONNX thread) a query takes about 1.3 s at k = 30 and 0.95 s at k = 20. Render's free instance has a fraction of a core, so it uses k = 20, which costs 0.004 nDCG@10 (table above).
+
+Reproduce: `python scripts/evaluate.py --name parity_onnxruntime --reranker cross-encoder/ms-marco-MiniLM-L-6-v2 --runtime onnxruntime` (and `--runtime sentence-transformers` after `pip install -e .[torch]`).
+
 #### Score shown in the UI
 
 The relevance bar shows `sigmoid(logit)` from the cross-encoder. Sigmoid preserves order, so the ranking is unchanged. It's a relative score for comparing results within one query, **not** a calibrated probability.

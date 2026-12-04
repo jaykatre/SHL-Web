@@ -52,6 +52,16 @@ class Recommendation:
     signals: dict = field(default_factory=dict)  # per-retriever ranks, for debugging and UI
 
 
+def make_embedder(model_name: str, model_runtime: str = "sentence-transformers") -> Embedder:
+    if model_runtime == "onnxruntime":
+        from .onnx_models import OnnxEmbedder
+
+        return OnnxEmbedder(model_name)
+    if model_runtime != "sentence-transformers":
+        raise ValueError(f"Unknown model_runtime {model_runtime!r}")
+    return SentenceTransformerEmbedder(model_name)
+
+
 @dataclass(slots=True)
 class RecommendResult:
     query: str
@@ -109,9 +119,11 @@ class Recommender:
         reranker_backend: str = "torch",
         reranker_onnx_file: str | None = None,
         build_index_if_missing: bool = False,
+        model_runtime: str = "sentence-transformers",
     ) -> Recommender:
+        """model_runtime="onnxruntime" runs both models without PyTorch (see onnx_models)."""
         catalog = load_catalog(catalog_path)
-        embedder = SentenceTransformerEmbedder(embedding_model)
+        embedder = make_embedder(embedding_model, model_runtime)
         path = index_path(index_dir, embedding_model)
         try:
             dense = DenseIndex.load(path, catalog, embedder)
@@ -126,11 +138,15 @@ class Recommender:
         live = None
         if live_data_path and live_data_path.exists():
             live = LiveData.load(live_data_path)
-        reranker = (
-            load_reranker(reranker_model, reranker_backend, reranker_onnx_file)
-            if reranker_model
-            else None
-        )
+        reranker = None
+        if reranker_model and model_runtime == "onnxruntime":
+            from .onnx_models import OnnxCrossEncoder
+
+            reranker = OnnxCrossEncoder(
+                reranker_model, reranker_onnx_file or "onnx/model_quint8_avx2.onnx"
+            )
+        elif reranker_model:
+            reranker = load_reranker(reranker_model, reranker_backend, reranker_onnx_file)
         log.info(
             "Loaded %d assessments, mode=%s, reranker=%s (k=%d), index=%s, live data=%s",
             len(catalog), mode, reranker.name if reranker else None, rerank_k, dense.meta,

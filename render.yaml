@@ -1,0 +1,39 @@
+# Render blueprint: the public API on Render's free instance (512 MB RAM, 0.1 CPU).
+# In Render: New -> Blueprint -> pick this repo. Set GEMINI_API_KEY when prompted.
+#
+# Fits in 512 MB because there is no PyTorch: both models run on ONNX Runtime (~360 MB
+# resident). The 0.1 CPU makes ranking slow (several seconds per call), so this reranks
+# 20 candidates instead of 30 (nDCG@10 0.786 vs 0.790 in eval/README.md).
+services:
+  - type: web
+    name: shl-recommender-api
+    runtime: python
+    plan: free
+    # Models and the index are prepared at build time, inside the project folder, which
+    # Render keeps for runtime; a cold start then only reads files from disk.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      mkdir -p artifacts && cp eval/llm_cache.json artifacts/llm_cache.json &&
+      python scripts/build_index.py &&
+      python -c "from shl_rec.api import build_recommender; from shl_rec.config import get_settings; print('ready:', build_recommender(get_settings()).reranker.name)"
+    startCommand: >-
+      uvicorn shl_rec.api:app --host 0.0.0.0 --port $PORT
+      --proxy-headers --forwarded-allow-ips='*'
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: HF_HOME  # model cache inside the project folder, so build-time downloads persist
+        value: /opt/render/project/src/.cache/huggingface
+      - key: SHL_PROJECT_ROOT
+        value: /opt/render/project/src
+      - key: MODEL_RUNTIME
+        value: onnxruntime
+      - key: RERANK_K
+        value: "20"
+      - key: LIVE_REFRESH_ON_STARTUP  # the committed live-data snapshot is used instead
+        value: "false"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
+      - key: GEMINI_API_KEY
+        sync: false  # secret: Render asks for it when the blueprint is created

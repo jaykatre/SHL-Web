@@ -162,6 +162,7 @@ def build_recommender(settings, build_index_if_missing: bool = False) -> Recomme
         reranker_backend=settings.reranker_backend,
         reranker_onnx_file=settings.reranker_onnx_file,
         build_index_if_missing=build_index_if_missing,
+        model_runtime=settings.model_runtime,
     )
     rec.llm = make_client(settings)
     rec.use_query_understanding = settings.query_understanding

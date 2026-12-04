@@ -1,7 +1,4 @@
-# For Streamlit Community Cloud (and any pip-from-git deploy).
-# CPU-only PyTorch: the default Linux wheel pulls ~2.5 GB of CUDA libraries,
-# too big for a free host that has no GPU anyway.
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.15.0+cpu
+# For Streamlit Community Cloud, Render and Docker (any pip-from-git deploy).
+# No PyTorch: models run on ONNX Runtime (MODEL_RUNTIME=onnxruntime, the default).
 # This project (src/shl_rec) and its dependencies from pyproject.toml, plus the UI extra.
 .[ui]

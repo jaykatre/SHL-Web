@@ -23,10 +23,16 @@ dependencies = [
     # FastAPI 0.165's telemetry calls opentelemetry's get_logger positionally; 1.46 made
     # those arguments keyword-only, so every request 500s. Drop once FastAPI catches up.
     "opentelemetry-api<1.46",
-    "sentence-transformers[onnx]>=3.2",  # [onnx]: ONNX Runtime for the int8 reranker
+    # Model inference without PyTorch (MODEL_RUNTIME=onnxruntime, the default).
+    "onnxruntime>=1.18",
+    "tokenizers>=0.19",
+    "huggingface-hub>=0.23",
 ]
 
 [project.optional-dependencies]
+# PyTorch runtime (MODEL_RUNTIME=sentence-transformers): other embedding models,
+# fine-tuning and the backend comparisons in eval/. About 2 GB installed.
+torch = ["sentence-transformers[onnx]>=3.2"]
 ui = ["streamlit>=1.40", "httpx>=0.27"]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
 

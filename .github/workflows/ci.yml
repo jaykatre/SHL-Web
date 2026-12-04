@@ -30,11 +30,12 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      # CPU torch first: otherwise sentence-transformers pulls ~2.5 GB of CUDA wheels.
+      # The default install has no PyTorch (models run on ONNX Runtime), so this also
+      # proves nothing imports torch by accident.
       - name: Install
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[dev]"
+          python -c "import importlib.util as u; assert u.find_spec('torch') is None, 'torch crept into the default install'"
       - name: Lint
         run: ruff check .
       # Tests are hermetic: a hashing embedder stands in for the model, and the
@@ -66,18 +67,16 @@ jobs:
       - name: Smoke test with models baked in (Hugging Face offline)
         run: |
           docker run --rm -e HF_HUB_OFFLINE=1 -e GEMINI_API_KEY= shl-rec:ci python -c "
-          from shl_rec.config import get_settings as g
-          from shl_rec.recommender import Recommender
-          s = g()
-          r = Recommender.from_paths(s.catalog_path, s.index_dir, s.embedding_model,
-              s.live_data_path, mode=s.retrieval_mode, reranker_model=s.reranker_model,
-              rerank_k=s.rerank_k, reranker_backend=s.reranker_backend,
-              reranker_onnx_file=s.reranker_onnx_file)
+          import sys
+          from shl_rec.api import build_recommender
+          from shl_rec.config import get_settings
+          r = build_recommender(get_settings())
           res = r.recommend('Java developer who works with business teams', 5)
           names = [x.assessment.name for x in res.recommendations]
           print(r.reranker.name, names, res.timings_ms)
           assert len(names) == 5
-          assert '.onnx' in r.reranker.name, 'fell back to the slower PyTorch reranker'
+          assert 'onnxruntime' in r.reranker.name, r.reranker.name
+          assert 'torch' not in sys.modules, 'PyTorch was imported'
           "
       - name: Container serves the UI and passes its healthcheck
         run: |

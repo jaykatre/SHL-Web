@@ -12,7 +12,8 @@ import time
 
 from shl_rec.config import get_settings
 from shl_rec.data import load_catalog
-from shl_rec.index import DenseIndex, SentenceTransformerEmbedder, index_path
+from shl_rec.index import DenseIndex, index_path
+from shl_rec.recommender import make_embedder
 
 
 def main() -> None:
@@ -26,7 +27,7 @@ def main() -> None:
     model = args.model or s.embedding_model
     t0 = time.perf_counter()
     catalog = load_catalog(s.catalog_path)
-    index = DenseIndex.build(SentenceTransformerEmbedder(model), catalog)
+    index = DenseIndex.build(make_embedder(model, s.model_runtime), catalog)
     out = index_path(s.index_dir, model)
     index.save(out)
     logging.info(

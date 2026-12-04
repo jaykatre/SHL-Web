@@ -1,8 +1,7 @@
 # SHL Assessment Recommender. One image, two modes (port 7860, the Hugging Face convention):
 #   docker run -p 7860:7860 shl-rec                # Streamlit UI
 #   docker run -p 7860:7860 -e APP=api shl-rec     # FastAPI: /docs, /recommend, /health
-# Add -e GEMINI_API_KEY=... for the LLM features. deploy/hf-space/ builds the same image
-# from a git clone instead of a local checkout.
+# Add -e GEMINI_API_KEY=... for the LLM features.
 
 FROM python:3.12-slim
 
