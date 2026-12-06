@@ -8,6 +8,8 @@ reranking over SHL's 377-item catalog, with Gemini for query understanding and g
 
 **▶ Live demo:** https://shl-web-ixdpdgabbsrz6abm3ua3hq.streamlit.app/ (free hosting: if the app has been idle, it takes about a minute to wake up)
 
+**▶ Public API:** https://shl-recommender-api-l02e.onrender.com/docs (Render free instance: about 5-8 s per search on its 0.1 CPU, about a minute to wake after 15 idle minutes; 30 requests per minute per client)
+
 <p align="center"><img src="docs/screenshot.png" alt="The app: an example query, filters, and ranked assessments with a grounded explanation" width="620"></p>
 
 ## How it works
