@@ -16,6 +16,7 @@ Each class mirrors its sentence-transformers counterpart:
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -42,6 +43,14 @@ def _session(path: str):
 
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    # ONNX Runtime sizes its thread pool from the host's visible cores, but a container
+    # may get a fraction of one core (Render free: 0.1 CPU). Then the extra threads only
+    # fight over that slice, so ONNX_THREADS=1 is much faster there. 0 = automatic.
+    threads = int(os.environ.get("ONNX_THREADS", "0"))
+    if threads > 0:
+        opts.intra_op_num_threads = threads
+        opts.inter_op_num_threads = 1
+        opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     return ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
 
 

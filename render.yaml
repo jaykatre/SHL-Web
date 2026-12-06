@@ -33,6 +33,10 @@ services:
         value: "20"
       - key: LIVE_REFRESH_ON_STARTUP  # the committed live-data snapshot is used instead
         value: "false"
+      - key: ONNX_THREADS  # one thread: the instance has only a fraction of one core
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
       - key: TOKENIZERS_PARALLELISM
         value: "false"
       - key: GEMINI_API_KEY
