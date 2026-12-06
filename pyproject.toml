@@ -8,6 +8,7 @@ version = "2.0.0"
 description = "SHL Assessment Recommendation Engine: hybrid retrieval, cross-encoder reranking and grounded Gemini generation"
 readme = "README.md"
 requires-python = ">=3.11"
+license = { text = "MIT" }
 authors = [{ name = "Jay Katre" }]
 dependencies = [
     "fastapi>=0.115",

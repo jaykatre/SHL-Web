@@ -55,7 +55,7 @@ Problems found and fixed along the way, with the reasoning, in case they are use
 - **Deploying from git.** Streamlit Cloud reinstalls the package only when `requirements.txt`
   changes, so the UI imports `shl_rec` from the checkout to keep code and UI in step.
 
-Author: **Jay Katre** · Repository: [github.com/jaykatre/SHL-Web](https://github.com/jaykatre/SHL-Web)
+Author: **Jay Katre** · License: [MIT](LICENSE) · Repository: [github.com/jaykatre/SHL-Web](https://github.com/jaykatre/SHL-Web)
 
 ## Quickstart
 
