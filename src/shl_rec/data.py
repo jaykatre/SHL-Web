@@ -62,6 +62,16 @@ class Assessment:
     duration_raw: str
 
     @property
+    def archived_url(self) -> str:
+        """The Wayback Machine copy of this assessment's original page.
+
+        SHL retired its per-assessment pages (the old URLs now redirect to generic
+        category pages), but the Internet Archive kept them. Asking for the capture
+        nearest a date before the redesign avoids landing on a post-redesign redirect.
+        """
+        return f"https://web.archive.org/web/20250101000000/{self.url}"
+
+    @property
     def test_type_names(self) -> list[str]:
         return [TEST_TYPE_NAMES.get(code, code) for code in self.test_types]
 

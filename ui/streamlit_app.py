@@ -175,7 +175,8 @@ slots = {}
 for rank, r in enumerate(result.recommendations, 1):
     a = r.assessment
     with st.container(border=True):
-        st.markdown(f"**{rank}. [{a.name}]({a.url})**")
+        # SHL retired per-assessment pages, so link the archived original.
+        st.markdown(f"**{rank}. [{a.name}]({a.archived_url})**")
         mins = a.duration_minutes
         st.caption(
             f"⏱ {f'{mins} min' if mins is not None else 'duration not listed'} · "
@@ -185,7 +186,12 @@ for rank, r in enumerate(result.recommendations, 1):
         st.write(short(a.description))
         slots[a.id] = st.empty()  # filled in as the explanation streams
         if r.live_page:
-            st.caption(f"🔗 Current SHL page: [{r.live_page.title}]({r.live_page.url})")
+            st.caption(
+                f"🔗 [Original page (archived)]({a.archived_url}) · "
+                f"Current SHL page: [{r.live_page.title}]({r.live_page.url})"
+            )
+        else:
+            st.caption(f"🔗 [Original page (archived)]({a.archived_url})")
 
 # Results are on screen already; explanations stream into each card as Gemini writes them.
 if use_llm:

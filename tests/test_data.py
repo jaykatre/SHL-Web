@@ -47,3 +47,8 @@ def test_document_excludes_languages(catalog):
     mq = next(a for a in catalog if a.name == "Motivation Questionnaire MQM5")
     assert mq.languages  # still kept as metadata
     assert "Latvian" not in mq.to_document()
+
+
+def test_archived_url_points_at_the_wayback_copy_of_the_original_page(catalog):
+    a = catalog[0]
+    assert a.archived_url == f"https://web.archive.org/web/20250101000000/{a.url}"

@@ -60,6 +60,9 @@ class AssessmentOut(BaseModel):
     id: str
     name: str
     url: str = Field(description="Original catalog URL (2025 snapshot; SHL has since retired it)")
+    archived_url: str = Field(
+        description="The original page with the full description, via the Wayback Machine"
+    )
     current_url: str | None = Field(
         None, description="SHL's current live page for this kind of assessment"
     )
@@ -127,6 +130,7 @@ def to_response(result: RecommendResult) -> RecommendResponse:
                 id=r.assessment.id,
                 name=r.assessment.name,
                 url=r.assessment.url,
+                archived_url=r.assessment.archived_url,
                 current_url=r.live_page.url if r.live_page else None,
                 description=r.assessment.description,
                 duration=r.assessment.duration_minutes,

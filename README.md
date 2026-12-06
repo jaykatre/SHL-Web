@@ -84,6 +84,10 @@ Add `"explain": true` to include a Gemini explanation per assessment. For a live
 `POST /recommend/stream` (Server-Sent Events): ranked results arrive first (~1 s), then each
 explanation as it's written, then a `done` event with grounding stats.
 
+Each result has `url` (the original catalog link, which SHL has retired), `archived_url` (that
+page's Wayback Machine copy, with the full description; the UI links this) and `current_url`
+(SHL's current page for that kind of test).
+
 `GET /health` returns service status, live-data freshness and LLM status. Interactive docs are at `/docs`.
 Without `GEMINI_API_KEY` everything still works in retrieval-only mode.
 
