@@ -1,0 +1,6 @@
+# Only the accent colour is set, so Streamlit's light and dark modes both keep working.
+[theme]
+primaryColor = "#0F766E"
+
+[client]
+toolbarMode = "minimal"
