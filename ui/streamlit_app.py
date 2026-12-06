@@ -63,6 +63,16 @@ def use_example(text: str) -> None:
     st.session_state.query = text
 
 
+def archived(a) -> str:
+    """Wayback Machine copy of the original page (same as Assessment.archived_url).
+
+    Built here from a.url, because Streamlit Cloud keeps already-imported modules and
+    cached objects across redeploys, so a new Assessment attribute can be missing
+    until the app is rebooted.
+    """
+    return f"https://web.archive.org/web/20250101000000/{a.url}"
+
+
 def short(text: str, n: int = DESCRIPTION_CHARS) -> str:
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + "…"
 
@@ -176,7 +186,7 @@ for rank, r in enumerate(result.recommendations, 1):
     a = r.assessment
     with st.container(border=True):
         # SHL retired per-assessment pages, so link the archived original.
-        st.markdown(f"**{rank}. [{a.name}]({a.archived_url})**")
+        st.markdown(f"**{rank}. [{a.name}]({archived(a)})**")
         mins = a.duration_minutes
         st.caption(
             f"⏱ {f'{mins} min' if mins is not None else 'duration not listed'} · "
@@ -187,11 +197,11 @@ for rank, r in enumerate(result.recommendations, 1):
         slots[a.id] = st.empty()  # filled in as the explanation streams
         if r.live_page:
             st.caption(
-                f"🔗 [Original page (archived)]({a.archived_url}) · "
+                f"🔗 [Original page (archived)]({archived(a)}) · "
                 f"Current SHL page: [{r.live_page.title}]({r.live_page.url})"
             )
         else:
-            st.caption(f"🔗 [Original page (archived)]({a.archived_url})")
+            st.caption(f"🔗 [Original page (archived)]({archived(a)})")
 
 # Results are on screen already; explanations stream into each card as Gemini writes them.
 if use_llm:
