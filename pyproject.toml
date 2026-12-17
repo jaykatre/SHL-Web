@@ -26,7 +26,7 @@ dependencies = [
     "opentelemetry-api<1.46",
     # Model inference without PyTorch (MODEL_RUNTIME=onnxruntime, the default).
     "onnxruntime>=1.18",
-    "tokenizers>=0.19",
+    "tokenizers>=0.19,<1",  # 1.0 removed enable_truncation, enable_padding and encode_batch
     "huggingface-hub>=0.23",
 ]
 
