@@ -2,3 +2,5 @@
 # No PyTorch: models run on ONNX Runtime (MODEL_RUNTIME=onnxruntime, the default).
 # This project (src/shl_rec) and its dependencies from pyproject.toml, plus the UI extra.
 .[ui]
+# Same cap as pyproject.toml: tokenizers 1.0 removed methods the ONNX models use.
+tokenizers>=0.19,<1
