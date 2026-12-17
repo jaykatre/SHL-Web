@@ -4,3 +4,5 @@
 .[ui]
 # Same cap as pyproject.toml: tokenizers 1.0 removed methods the ONNX models use.
 tokenizers>=0.19,<1
+# Lock every package to the tested versions.
+-c constraints.txt
